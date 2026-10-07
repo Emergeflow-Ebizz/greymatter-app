@@ -1,24 +1,51 @@
-import logo from './logo.svg';
-import './App.css';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { ToastProvider } from './context/ToastContext';
+import Login from './components/Login';
+import Register from './components/Register';
+import Home from './components/Home';
+import WeeklyPlan from './components/WeeklyPlan';
+import Create from './components/Create';
+import Projects from './components/Projects';
+import ProjectDetail from './components/ProjectDetail';
+import Settings from './components/Settings';
+import SettingsSection from './components/SettingsSection';
+import './styles/global.css';
+
+function Protected({ children }) {
+  const { user, booting } = useAuth();
+  const location = useLocation();
+  if (booting) return <div className="boot"><div className="spinner" /></div>;
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  return children;
+}
+
+function PublicOnly({ children }) {
+  const { user, booting } = useAuth();
+  if (booting) return <div className="boot"><div className="spinner" /></div>;
+  return user ? <Navigate to="/home" replace /> : children;
+}
 
 function App() {
   return (
-    <div className="App">
-      <header className="App-header">
-        <img src={logo} className="App-logo" alt="logo" />
-        <p>
-          Edit <code>src/App.js</code> and save to reload.
-        </p>
-        <a
-          className="App-link"
-          href="https://reactjs.org"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Learn React
-        </a>
-      </header>
-    </div>
+    <AuthProvider>
+      <ToastProvider>
+        <Router>
+          <Routes>
+            <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
+            <Route path="/register" element={<PublicOnly><Register /></PublicOnly>} />
+            <Route path="/home" element={<Protected><Home /></Protected>} />
+            <Route path="/weekly-plan" element={<Protected><WeeklyPlan /></Protected>} />
+            <Route path="/create" element={<Protected><Create /></Protected>} />
+            <Route path="/projects" element={<Protected><Projects /></Protected>} />
+            <Route path="/projects/:id" element={<Protected><ProjectDetail /></Protected>} />
+            <Route path="/settings" element={<Protected><Settings /></Protected>} />
+            <Route path="/settings/:section" element={<Protected><SettingsSection /></Protected>} />
+            <Route path="*" element={<Navigate to="/home" replace />} />
+          </Routes>
+        </Router>
+      </ToastProvider>
+    </AuthProvider>
   );
 }
 
