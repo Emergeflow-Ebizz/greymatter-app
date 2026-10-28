@@ -73,7 +73,9 @@ export function errorMessage(error, fallback = 'Something went wrong') {
   const detail = error?.response?.data?.detail;
   if (typeof detail === 'string') return detail;
   if (Array.isArray(detail)) return detail.map((d) => d.msg).join(', ');
-  if (error?.code === 'ERR_NETWORK') return `Can't reach the server at ${API_BASE_URL}`;
+  // The server answers its own errors in JSON, so this only means it couldn't be reached at all
+  // (stopped, restarting, or the connection dropped mid-request).
+  if (error?.code === 'ERR_NETWORK') return `Can't reach the server at ${API_BASE_URL}. Check that it's running, then reload the page to see where things stand.`;
   return error?.message || fallback;
 }
 

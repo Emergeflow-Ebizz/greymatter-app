@@ -1,0 +1,107 @@
+/* Loader and export success - built on the app's EmergeFlow tokens (app.css). */
+
+/* Loader ------------------------------------------------------------------------------- */
+.loader { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 28px 16px; text-align: center; }
+.loader-label { font: 600 14.5px/1.35 var(--display); color: var(--ink); letter-spacing: -.005em; }
+.loader-sub { margin: 0; max-width: 340px; font: 400 12.5px/1.5 var(--body); color: var(--muted); }
+
+.loader-overlay {
+  position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(238, 241, 245, .82); backdrop-filter: blur(3px); animation: fadeUp .2s var(--ease);
+}
+.loader-in-overlay {
+  background: var(--white); border: 1px solid var(--line); border-radius: 18px; padding: 26px 28px 24px;
+  box-shadow: 0 18px 44px rgba(8, 52, 100, .16); width: min(360px, 100%);
+}
+
+.loader-art { display: block; overflow: visible; }
+.loader-halo { fill: var(--blue-50); transform-origin: 60px 62px; animation: loaderHalo 2.4s var(--ease) infinite; }
+.loader-phone { fill: var(--white); stroke: var(--primary); stroke-width: 3; }
+.loader-screen { fill: var(--blue-50); }
+.loader-speaker { fill: var(--blue-200); }
+.loader-card { fill: var(--white); stroke: var(--blue-200); stroke-width: 1.2; transform-origin: 60px 38px; animation: loaderCard 2.4s var(--ease) infinite; }
+.loader-line { fill: var(--primary-mid); opacity: .35; transform-box: fill-box; transform-origin: left center; animation: loaderLine 2.4s var(--ease) infinite; }
+.loader-line.l2 { animation-delay: .25s; }
+.loader-line.l3 { animation-delay: .5s; }
+.loader-ecg {
+  fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 80; stroke-dashoffset: 80; animation: loaderEcg 1.6s linear infinite;
+}
+.loader-tube { fill: none; stroke: var(--navy-ink); stroke-width: 2.6; stroke-linecap: round; }
+.loader-ear { fill: var(--navy-ink); }
+.loader-chest { transform-origin: 96px 92px; animation: loaderSwing 2.4s ease-in-out infinite; }
+.loader-bell { fill: var(--white); stroke: var(--navy-ink); stroke-width: 2.6; }
+.loader-bell-inner { fill: var(--primary-mid); }
+.loader-pulse { fill: none; stroke: var(--accent); stroke-width: 2; transform-origin: 96px 76px; animation: loaderPulse 1.6s ease-out infinite; }
+
+@keyframes loaderHalo { 0%, 100% { transform: scale(.94); opacity: .8; } 50% { transform: scale(1.03); opacity: 1; } }
+@keyframes loaderEcg { 0% { stroke-dashoffset: 80; } 60% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -80; } }
+@keyframes loaderLine { 0% { transform: scaleX(0); } 40%, 80% { transform: scaleX(1); } 100% { transform: scaleX(0); opacity: 0; } }
+@keyframes loaderCard { 0%, 100% { transform: translateY(2px); opacity: .55; } 30%, 70% { transform: none; opacity: 1; } }
+@keyframes loaderSwing { 0%, 100% { transform: rotate(-9deg); } 50% { transform: rotate(9deg); } }
+@keyframes loaderPulse { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(2.1); opacity: 0; } }
+
+/* Export success ---------------------------------------------------------------------- */
+.export-success {
+  position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(8, 52, 100, .42); backdrop-filter: blur(4px); cursor: pointer; animation: fadeUp .25s var(--ease);
+}
+.export-card {
+  width: min(420px, 100%); background: var(--white); border-radius: 22px; padding: 30px 26px 24px; text-align: center;
+  box-shadow: 0 24px 60px rgba(8, 52, 100, .28); animation: exportPop .5s var(--ease);
+}
+.export-art { position: relative; width: 168px; height: 168px; margin: 0 auto 10px; }
+.export-art > svg:first-of-type { display: block; }
+.doc-bg { fill: var(--blue-50); }
+.doc-coat { fill: var(--white); stroke: var(--blue-200); stroke-width: 2; }
+.doc-shirt { fill: var(--primary-mid); }
+.doc-lapel { fill: var(--white); stroke: var(--blue-200); stroke-width: 1.5; stroke-linejoin: round; }
+.doc-skin { fill: #F3C9A5; }
+.doc-hair { fill: #3A2A22; }
+.doc-eye { fill: var(--ink); }
+.doc-smile { fill: none; stroke: var(--ink-2); stroke-width: 2; stroke-linecap: round; }
+.doc-steth { fill: none; stroke: var(--navy-ink); stroke-width: 3; stroke-linecap: round; }
+.doc-steth-bell { fill: var(--white); stroke: var(--navy-ink); stroke-width: 2.5; }
+.doc-pen { fill: var(--primary); }
+.export-art > svg:first-of-type { transform-origin: 50% 90%; animation: exportWave 1.2s var(--ease) .35s both; }
+
+.export-tick {
+  position: absolute; right: 4px; bottom: 14px; filter: drop-shadow(0 6px 12px rgba(73, 111, 29, .35));
+  animation: exportTickPop .45s var(--ease) .45s both;
+}
+.tick-circle { fill: var(--accent); stroke: var(--white); stroke-width: 3; }
+.tick-mark {
+  fill: none; stroke: var(--white); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 40; stroke-dashoffset: 40; animation: exportTickDraw .4s ease-out .8s forwards;
+}
+
+.export-burst { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.export-burst i {
+  position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; opacity: 0;
+  background: var(--accent); transform: rotate(calc(var(--i) * 36deg)) translateY(0);
+  animation: exportBurst .9s var(--ease) .75s forwards;
+}
+.export-burst i:nth-child(3n) { background: var(--primary-mid); }
+.export-burst i:nth-child(3n + 1) { background: var(--warn); width: 6px; height: 6px; }
+
+.export-title { margin: 6px 0 0; font: 700 21px/1.25 var(--display); color: var(--ink); letter-spacing: -.01em; }
+.export-sub { margin: 6px 0 0; font: 400 13.5px/1.5 var(--body); color: var(--ink-3); }
+.export-progress { height: 4px; margin: 18px auto 0; width: 72%; border-radius: 4px; background: var(--divider); overflow: hidden; }
+.export-progress span { display: block; height: 100%; background: var(--primary); transform-origin: left; animation: exportProgress linear forwards; }
+.export-hint { margin: 10px 0 0; font: 500 11.5px/1.4 var(--body); color: var(--subtle); }
+
+@keyframes exportPop { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes exportWave { 0% { transform: scale(.9); opacity: 0; } 60% { transform: scale(1.03); opacity: 1; } 100% { transform: none; } }
+@keyframes exportTickPop { from { transform: scale(0); } 70% { transform: scale(1.15); } to { transform: scale(1); } }
+@keyframes exportTickDraw { to { stroke-dashoffset: 0; } }
+@keyframes exportBurst {
+  0% { opacity: 1; transform: rotate(calc(var(--i) * 36deg)) translateY(0); }
+  100% { opacity: 0; transform: rotate(calc(var(--i) * 36deg)) translateY(-96px); }
+}
+@keyframes exportProgress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .loader-art *, .export-card, .export-success, .loader-overlay, .export-art > svg, .export-tick, .export-burst i { animation: none !important; }
+  .loader-ecg, .tick-mark { stroke-dashoffset: 0; }
+  .export-progress span { animation: exportProgress linear forwards !important; }
+}

@@ -1,4 +1,4 @@
-/* MedScribe web, built from "MedScribe Web.dc.html" (EmergeFlow). */
+/* DoCore web (formerly MedScribe), built from "MedScribe Web.dc.html" (EmergeFlow). */
 :root {
   --primary: #0D519B;
   --primary-hover: #0A4280;
@@ -42,9 +42,27 @@
 .shell { height: 100vh; display: flex; background: var(--canvas); overflow: hidden; }
 .sidebar {
   flex: none; width: 250px; background: var(--white); border-right: 1px solid var(--line);
-  display: flex; flex-direction: column; padding: 18px 14px 16px; gap: 5px;
+  display: flex; flex-direction: column; padding: 18px 14px 16px; gap: 5px; transition: width .18s var(--ease), padding .18s var(--ease);
 }
-.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 20px; font: 700 17px var(--display); letter-spacing: -.01em; color: var(--ink); }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 0 20px 8px; font: 700 17px var(--display); letter-spacing: -.01em; color: var(--ink); }
+.brand-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
+.sidebar-toggle {
+  flex: none; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; padding: 0;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--white); color: var(--muted); cursor: pointer;
+}
+.sidebar-toggle:hover { background: var(--divider); color: var(--ink-2); }
+.sidebar-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.nav-label { white-space: nowrap; overflow: hidden; }
+
+/* Collapsed: icons only. Labels come back as tooltips (title) and stay readable to screen readers. */
+.sidebar-collapsed .sidebar { width: 72px; padding: 18px 12px 16px; }
+.sidebar-collapsed .brand { flex-direction: column; gap: 14px; padding: 4px 0 16px; }
+.sidebar-collapsed .brand-name, .sidebar-collapsed .nav-label,
+.sidebar-collapsed .signed-in .kicker, .sidebar-collapsed .signed-in-row > div { display: none; }
+.sidebar-collapsed .nav-item { justify-content: center; padding: 11px 0; }
+.sidebar-collapsed .nav-plus { margin: -3px 0; }
+.sidebar-collapsed .signed-in { padding: 8px 0; border: 0; background: none; }
+.sidebar-collapsed .signed-in-row { justify-content: center; margin-top: 0; }
 .brand-mark { width: 30px; height: 30px; object-fit: contain; }
 .nav { display: flex; flex-direction: column; gap: 5px; flex: 1; }
 .nav-item {
@@ -70,6 +88,34 @@
 }
 .avatar-lg { width: 52px; height: 52px; font-size: 17px; }
 .avatar-img { object-fit: cover; background: var(--divider); }
+/* Settings header: doctor photo, name and plan, clinic logo - both images editable in place. */
+.profile-head { display: flex; align-items: center; gap: 14px; }
+.profile-plan { display: inline-block; margin-top: 8px; padding: 4px 10px; font-size: 11.5px; }
+.edit-image {
+  position: relative; flex: none; padding: 0; overflow: hidden; cursor: pointer; border: 1px solid var(--line);
+  background: var(--blue-50); color: var(--primary);
+}
+.edit-image.photo { width: 64px; height: 64px; border-radius: 50%; }
+.edit-image.logo { width: 104px; height: 64px; border-radius: 12px; background: var(--white); }
+.edit-image img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.edit-image.logo img { object-fit: contain; padding: 6px; }
+.edit-image-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 100%; height: 100%;
+  font: 700 20px var(--display); text-transform: uppercase;
+}
+.edit-image.logo .edit-image-empty { border: 1px dashed var(--line-strong); border-radius: 11px; color: var(--subtle); font: 600 11px var(--body); text-transform: none; }
+.edit-image-veil {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(17, 25, 40, .5); color: #fff; opacity: 0; transition: opacity .15s ease;
+}
+.edit-image:hover .edit-image-veil, .edit-image:focus-visible .edit-image-veil, .edit-image.busy .edit-image-veil { opacity: 1; }
+.edit-image:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.edit-image:disabled { cursor: progress; }
+.edit-image-busy { font: 600 10.5px var(--body); }
+@media (max-width: 480px) {
+  .edit-image.logo { width: 84px; height: 52px; }
+}
+
 .image-pick {
   display: flex; align-items: center; gap: 14px; padding: 14px; border: 1px solid var(--line);
   border-radius: 12px; background: var(--canvas);
@@ -109,6 +155,12 @@
   display: flex; flex-direction: column; gap: 14px; animation: fadeUp .24s var(--ease);
 }
 .content-full { max-width: none; padding: 14px 16px 26px; gap: 12px; }
+/* Fill: the page is exactly the viewport's height and scrolls inside itself. Only on screens
+   wide and tall enough for the studio's three columns; elsewhere it scrolls normally. */
+@media (min-width: 1181px) and (min-height: 560px) {
+  .scroll-fill { overflow: hidden; display: flex; flex-direction: column; }
+  .content-fill { flex: 1; min-height: 0; padding-bottom: 14px; }
+}
 
 /* Type */
 .kicker { display: block; font: 700 10.5px var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--subtle); }
@@ -293,6 +345,8 @@
 .toggle-wide { flex-direction: row; gap: 11px; padding: 12px; text-align: left; margin-top: 10px; width: 100%; }
 .toggle-wide > div { flex: 1; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+@media (max-width: 560px) { .grid-3 { grid-template-columns: 1fr; } }
 .check {
   display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 15px; border: 1px solid var(--line);
   border-radius: 12px; background: var(--canvas); text-align: left; cursor: pointer;
@@ -383,6 +437,7 @@ button.setting-row:hover { background: var(--canvas); }
 .trend-row > div { flex: 1; min-width: 0; }
 .trend-topic { font: 600 14px/1.35 var(--body); color: var(--ink); }
 .trend-genre { font: 500 11.5px var(--body); color: var(--subtle); }
+.trend-desc { margin: 2px 0 3px; font: 400 12.5px/1.45 var(--body); color: var(--ink-3); }
 .notif {
   display: flex; gap: 11px; padding: 13px; border: 1px solid var(--line); border-radius: 11px; background: var(--white);
   text-align: left; cursor: pointer; width: 100%;
@@ -441,6 +496,9 @@ button.setting-row:hover { background: var(--canvas); }
   .shell { flex-direction: column-reverse; height: auto; min-height: 100vh; overflow: visible; }
   .sidebar { width: 100%; flex-direction: row; padding: 6px 8px; border-right: 0; border-top: 1px solid var(--line); position: sticky; bottom: 0; z-index: 10; }
   .brand, .signed-in { display: none; }
+  .sidebar-collapsed .sidebar { width: 100%; padding: 6px 8px; }
+  .sidebar-collapsed .nav-label { display: inline; }
+  .sidebar-collapsed .nav-item { padding: 6px 4px; }
   .nav { flex-direction: row; justify-content: space-around; }
   .nav-item { flex-direction: column; gap: 3px; padding: 6px 4px; font-size: 11px; }
   .nav-plus { margin: 0; }
@@ -449,3 +507,50 @@ button.setting-row:hover { background: var(--canvas); }
   .content { padding: 16px 16px 32px; }
   .scroll { overflow: visible; }
 }
+
+/* Project page: the carousel background choice's gradient chip. */
+.bg-choice-swatch { flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--line); }
+
+/* Create: the ideas step. */
+.idea-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.idea-card {
+  display: flex; gap: 12px; width: 100%; padding: 14px 15px; text-align: left; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--white); color: var(--ink);
+  transition: border-color .15s, background .15s;
+}
+.idea-card:hover { border-color: var(--blue-200); }
+.idea-card.on { border-color: var(--primary); background: var(--blue-50); box-shadow: 0 0 0 1px var(--primary) inset; }
+.idea-num {
+  flex: none; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font: 700 12.5px/1 var(--body); background: var(--divider); color: var(--ink-2);
+}
+.idea-card.on .idea-num { background: var(--primary); color: #fff; }
+.idea-text { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.idea-title { font: 700 15px/1.3 var(--display); }
+.idea-hook { font: italic 500 14px/1.45 var(--body); color: var(--primary); }
+.idea-plan { font: 400 13.5px/1.55 var(--body); color: var(--ink-2); }
+.idea-actions { display: flex; gap: 10px; margin-top: 16px; }
+.idea-actions .btn-secondary { flex: none; min-width: 110px; }
+.idea-actions .btn-primary { flex: 1; }
+
+/* Template picker: a designed template's four slides above its details. */
+.template-row.designed { flex-direction: column; }
+.template-preview { border-radius: 8px; overflow: hidden; box-shadow: 0 2px 10px rgba(17, 25, 40, .12); }
+
+/* Weekly plan: a trending topic's 7-day series, and the part of it in next week. */
+.pill-series { background: var(--blue-50); color: var(--primary); border: 1px solid var(--blue-200); }
+.next-week { margin-top: 6px; }
+.next-week-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--divider); }
+.next-week-row .day-name { flex: none; width: 92px; }
+.next-week-topic { flex: 1; min-width: 0; font: 600 14px/1.4 var(--body); color: var(--ink); }
+.idea-refined { font: 500 12px/1.45 var(--body); color: var(--primary); }
+
+/* Create page: the video length slider. */
+.duration-head { display: flex; align-items: baseline; justify-content: space-between; }
+.duration-value { font: 700 14px var(--body); color: var(--primary); }
+.duration-range { width: 100%; height: 6px; margin: 10px 0 4px; border-radius: 999px; appearance: none; -webkit-appearance: none; cursor: pointer;
+  background: linear-gradient(to right, var(--primary) var(--fill, 0%), var(--line-input) var(--fill, 0%)); }
+.duration-range::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--white); border: 2px solid var(--primary); box-shadow: 0 2px 6px rgba(13, 81, 155, .25); }
+.duration-range::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--white); border: 2px solid var(--primary); }
+.duration-range:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
+.duration-scale { display: flex; justify-content: space-between; font: 500 11.5px var(--body); color: var(--muted); }

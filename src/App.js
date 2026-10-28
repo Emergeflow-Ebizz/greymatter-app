@@ -8,21 +8,24 @@ import WeeklyPlan from './components/WeeklyPlan';
 import Create from './components/Create';
 import Projects from './components/Projects';
 import ProjectDetail from './components/ProjectDetail';
+import ContentStudio from './components/ContentStudio';
+import Loader from './components/Loader';
 import Settings from './components/Settings';
 import SettingsSection from './components/SettingsSection';
+import TemplateGallery from './components/templates/TemplateGallery';
 import './styles/global.css';
 
 function Protected({ children }) {
   const { user, booting } = useAuth();
   const location = useLocation();
-  if (booting) return <div className="boot"><div className="spinner" /></div>;
+  if (booting) return <div className="boot"><Loader label="Opening DoCore…" /></div>;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   return children;
 }
 
 function PublicOnly({ children }) {
   const { user, booting } = useAuth();
-  if (booting) return <div className="boot"><div className="spinner" /></div>;
+  if (booting) return <div className="boot"><Loader label="Opening DoCore…" /></div>;
   return user ? <Navigate to="/home" replace /> : children;
 }
 
@@ -39,8 +42,11 @@ function App() {
             <Route path="/create" element={<Protected><Create /></Protected>} />
             <Route path="/projects" element={<Protected><Projects /></Protected>} />
             <Route path="/projects/:id" element={<Protected><ProjectDetail /></Protected>} />
+            <Route path="/projects/:id/studio" element={<Protected><ContentStudio /></Protected>} />
             <Route path="/settings" element={<Protected><Settings /></Protected>} />
             <Route path="/settings/:section" element={<Protected><SettingsSection /></Protected>} />
+            {/* Development only: every carousel template with its sample content. */}
+            {process.env.NODE_ENV === 'development' && <Route path="/dev/templates" element={<TemplateGallery />} />}
             <Route path="*" element={<Navigate to="/home" replace />} />
           </Routes>
         </Router>

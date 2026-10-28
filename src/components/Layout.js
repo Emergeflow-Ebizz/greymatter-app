@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { notificationsApi, trendingApi } from '../api';
+import { useToast } from '../context/ToastContext';
+import { notificationsApi, trendingApi, weeklyPlanApi } from '../api';
 import { errorMessage } from '../api/client';
-import { relativeTime } from '../lib/format';
+import { clearSwaps, relativeTime, shortDate } from '../lib/format';
 import Avatar from './Avatar';
 import Dialog from './Dialog';
 import {
-  BellIcon, CalendarIcon, ChevronLeftIcon, CloseIcon, FolderIcon, HomeIcon, PlusIcon, SettingsIcon, TrendingIcon,
+  BellIcon, CalendarIcon, ChevronLeftIcon, CloseIcon, FolderIcon, HomeIcon, PanelIcon, PlusIcon, SettingsIcon, TrendingIcon,
 } from './Icons';
 import '../styles/app.css';
+import Loader from './Loader';
 
 const NAV = [
   { to: '/home', label: 'Home', Icon: HomeIcon },
@@ -18,6 +20,12 @@ const NAV = [
   { to: '/projects', label: 'Projects', Icon: FolderIcon },
   { to: '/settings', label: 'Settings', Icon: SettingsIcon },
 ];
+
+// The sidebar's collapsed state is a per-browser convenience, remembered across pages.
+const COLLAPSED_KEY = 'medscribe.sidebarCollapsed';
+const readCollapsed = () => {
+  try { return localStorage.getItem(COLLAPSED_KEY) === '1'; } catch { return false; }
+};
 
 // Where each notification's go_target leads.
 const GO_TARGETS = {
@@ -29,16 +37,40 @@ const GO_TARGETS = {
 
 function TrendingDialog({ onClose }) {
   const navigate = useNavigate();
+  const toast = useToast();
   const [topics, setTopics] = useState(null);
   const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState(null);
 
   useEffect(() => {
     trendingApi.list().then(setTopics).catch((e) => setError(errorMessage(e)));
   }, []);
 
-  const pick = (t) => {
-    onClose();
-    navigate('/create', { state: { topic: t.topic } });
+  // Plans seven days on the trend from the next open day (days already done stay), then
+  // shows the plan.
+  const pick = async (t) => {
+    setBusyId(t.id);
+    try {
+      const { plan, next_week: nextWeek, planned, already_planned: alreadyPlanned } = await weeklyPlanApi.addTrending(t.id);
+      [plan, nextWeek].forEach((p) => p && clearSwaps(p.id));
+      const first = planned[0];
+      const last = planned[planned.length - 1];
+      onClose();
+      navigate('/weekly-plan');
+      toast(alreadyPlanned
+        ? `"${t.topic}" is already planned, from ${shortDate(first.date)}.`
+        : `Planned ${planned.length} days on "${t.topic}": ${shortDate(first.date)} to ${shortDate(last.date)}.`);
+    } catch (e) {
+      setBusyId(null);
+      if (e?.response?.status === 409) {
+        // No open days left to plan - fall back to starting content from it.
+        toast.error(errorMessage(e));
+        onClose();
+        navigate('/create', { state: { topic: t.topic } });
+      } else {
+        toast.error(errorMessage(e));
+      }
+    }
   };
 
   return (
@@ -52,19 +84,23 @@ function TrendingDialog({ onClose }) {
           <CloseIcon width={15} height={15} />
         </button>
       </div>
-      <p className="meta" style={{ margin: '6px 0 12px' }}>Pick a topic to start a new piece of content around it.</p>
+      <p className="meta" style={{ margin: '6px 0 12px' }}>
+        Real health news picked for you this week (other doctors see different stories). Pick one to plan the next 7 open days around it: days you've already done stay as they are. 2 credits.
+      </p>
       {error && <div className="banner banner-error">{error}</div>}
-      {!topics && !error && <p className="fine">Loading…</p>}
+      {/* The first look each week searches the news, which can take a little while. */}
+      {!topics && !error && <Loader label="Finding this week's news for your specialty…" size={72} />}
       {topics?.length === 0 && <p className="fine">No trending topics right now.</p>}
       <div className="dialog-list">
         {topics?.map((t, i) => (
-          <button key={t.id} className="trend-row" onClick={() => pick(t)}>
+          <button key={t.id} className="trend-row" disabled={busyId !== null} onClick={() => pick(t)}>
             <span className="trend-rank">{String(i + 1).padStart(2, '0')}</span>
             <div>
               <div className="trend-topic">{t.topic}</div>
+              {t.description && <div className="trend-desc">{t.description}</div>}
               <div className="trend-genre">{t.genre}</div>
             </div>
-            <span className="pill pill-growth">{t.growth}</span>
+            {t.growth && <span className="pill pill-growth">{t.growth}</span>}
           </button>
         ))}
       </div>
@@ -111,8 +147,15 @@ function NotificationsDialog({ items, onRead, onReadAll, onClose }) {
   );
 }
 
-export default function Layout({ kicker, title, onBack, full = false, children }) {
+// `fill`: the page takes exactly the viewport height and scrolls inside itself (the Content
+// Studio's side columns) instead of the whole page scrolling. Desktop only - see app.css.
+export default function Layout({ kicker, title, onBack, full = false, fill = false, children }) {
   const { user } = useAuth();
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const toggleSidebar = () => setCollapsed((c) => {
+    try { localStorage.setItem(COLLAPSED_KEY, c ? '0' : '1'); } catch { /* still toggles for this page */ }
+    return !c;
+  });
   const [overlay, setOverlay] = useState(null);
   const [notifications, setNotifications] = useState([]);
 
@@ -130,22 +173,27 @@ export default function Layout({ kicker, title, onBack, full = false, children }
   const unread = notifications.filter((n) => !n.read).length;
 
   return (
-    <div className="shell">
+    <div className={`shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
       <aside className="sidebar">
         <div className="brand">
-          <img src="/assets/emergeflow-mark.png" alt="" className="brand-mark" />
-          <span>MedScribe</span>
+          <img src="/assets/docore-mark.png" alt="" className="brand-mark" />
+          <span className="brand-name">DoCore</span>
+          <button type="button" className="sidebar-toggle" onClick={toggleSidebar} aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+            <PanelIcon width={18} height={18} />
+          </button>
         </div>
         <nav className="nav">
           {NAV.map(({ to, label, Icon, boxed }) => (
-            <NavLink key={to} to={to} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <NavLink key={to} to={to} title={collapsed ? label : undefined} aria-label={collapsed ? label : undefined}
+              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
               {boxed ? <span className="nav-plus"><Icon width={16} height={16} /></span> : <Icon />}
-              <span>{label}</span>
+              <span className="nav-label">{label}</span>
             </NavLink>
           ))}
         </nav>
         {user && (
-          <div className="signed-in">
+          <div className="signed-in" title={collapsed ? `${user.name} · ${user.plan_tier} plan` : undefined}>
             <span className="kicker">Signed in</span>
             <div className="signed-in-row">
               <Avatar user={user} />
@@ -181,8 +229,8 @@ export default function Layout({ kicker, title, onBack, full = false, children }
             </button>
           </div>
         </header>
-        <div className="scroll">
-          <div className={`content ${full ? 'content-full' : ''}`}>{children}</div>
+        <div className={`scroll ${fill ? 'scroll-fill' : ''}`}>
+          <div className={`content ${full ? 'content-full' : ''} ${fill ? 'content-fill' : ''}`}>{children}</div>
         </div>
       </main>
 

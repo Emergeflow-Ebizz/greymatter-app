@@ -5,7 +5,20 @@ const data = (promise) => promise.then((res) => res.data);
 export const authApi = {
   login: (email, password) =>
     data(client.post('/auth/login', { email, password, device_label: 'Web browser' })),
-  register: (payload) => data(client.post('/auth/register', payload)),
+  // Sign-up is two steps: the form emails a 6-digit code (-> {challenge_id, email_hint, ...}),
+  // and the account is created, signed in, only once the code verifies.
+  register: (payload) => data(client.post('/auth/register', { ...payload, device_label: 'Web browser' })),
+  verifyRegistration: (challengeId, code) => data(client.post('/auth/register/verify', { challenge_id: challengeId, code })),
+  resendRegistrationCode: (challengeId) => data(client.post('/auth/register/resend', { challenge_id: challengeId })),
+  // Two-factor sign-in: /auth/login answers 401 {code: "two_factor_required", challenge_id, ...}
+  // and the emailed code is exchanged for tokens here.
+  verifyLogin: (challengeId, code) => data(client.post('/auth/login/verify', { challenge_id: challengeId, code })),
+  resendLoginCode: (challengeId) => data(client.post('/auth/login/resend', { challenge_id: challengeId })),
+  // Ends this browser's session on the server (refresh token revoked, access token rejected).
+  // Tokens are passed in, not read by the interceptor: axios runs request interceptors
+  // asynchronously, by which point sign-out has already cleared them from storage.
+  logout: ({ access, refresh }) =>
+    client.post('/auth/logout', { refresh_token: refresh }, { headers: { Authorization: `Bearer ${access}` } }),
 };
 
 const fileForm = (file) => {
@@ -14,11 +27,17 @@ const fileForm = (file) => {
   return form;
 };
 
+// The client's default Content-Type is JSON, and under that header axios converts a
+// FormData body to JSON - silently dropping the file. A multipart header keeps the
+// FormData intact and lets the browser add the boundary itself.
+const postFile = (url, file) =>
+  data(client.post(url, fileForm(file), { headers: { 'Content-Type': 'multipart/form-data' } }));
+
 export const usersApi = {
   me: () => data(client.get('/users/me')),
   update: (fields) => data(client.patch('/users/me', fields)),
-  uploadPhoto: (file) => data(client.post('/users/me/photo', fileForm(file))),
-  uploadLogo: (file) => data(client.post('/users/me/logo', fileForm(file))),
+  uploadPhoto: (file) => postFile('/users/me/photo', file),
+  uploadLogo: (file) => postFile('/users/me/logo', file),
   updateSecurity: (fields) => data(client.patch('/users/me/security', fields)),
   sessions: () => data(client.get('/users/me/sessions')),
   revokeSession: (id) => client.delete(`/users/me/sessions/${id}`),
@@ -34,6 +53,11 @@ export const weeklyPlanApi = {
   get: () => data(client.get('/weekly-plan')),
   accept: (dayId) => data(client.post(`/weekly-plan/days/${dayId}/accept`)),
   regenerate: (dayId) => data(client.post(`/weekly-plan/days/${dayId}/regenerate`)),
+  // A 7-day series on the trend from the next open day (2 credits)
+  // -> {plan, day_id, already_planned, planned: [{id, date, day_index, topic, label}], next_week}.
+  addTrending: (trendingId) => data(client.post(`/weekly-plan/trending/${trendingId}`)),
+  // Next week's plan as it stands (a series' days), or null.
+  next: () => data(client.get('/weekly-plan/next')),
 };
 
 export const projectsApi = {
@@ -41,13 +65,46 @@ export const projectsApi = {
     data(client.get('/projects', { params: status ? { status_filter: status } : {} })),
   get: (id) => data(client.get(`/projects/${id}`)),
   create: (payload) => data(client.post('/projects', payload)),
+  // The create page's five ideas ({title, hook, plan}) for its choices, before any project
+  // exists. Refine adds `details` and the titles already shown as `previous`.
+  ideas: (choices) => data(client.post('/projects/ideas', choices)),
+  // Refine one idea: {...choices, idea, details} -> {idea}, that idea rewritten (the others stay).
+  refineIdea: (body) => data(client.post('/projects/ideas/refine', body)),
+  uploadReferenceImage: (id, file) => postFile(`/projects/${id}/reference-images`, file),
   update: (id, fields) => data(client.patch(`/projects/${id}`, fields)),
   updateAsset: (id, key, content) => data(client.patch(`/projects/${id}/assets/${key}`, { content })),
   approveStrategy: (id) => data(client.post(`/projects/${id}/strategy/approve`)),
   regenerateAsset: (id, key) => data(client.post(`/projects/${id}/assets/${key}/regenerate`)),
+  // Every asset in one go (the project page's All tab).
+  regenerateAll: (id) => data(client.post(`/projects/${id}/regenerate`)),
+  // Carousel background: 'image' = fresh AI backgrounds (credits), 'gradient' = the brand gradient (free),
+  // 'restore' = back to the pictures the slides had before the gradient (free).
+  setCarouselBackground: (id, mode) => data(client.post(`/projects/${id}/carousel/background`, { mode })),
   review: (id, reviewed = true) => data(client.post(`/projects/${id}/review`, { reviewed })),
   approve: (id) => data(client.post(`/projects/${id}/approve`)),
   export: (id, destinations) => data(client.post(`/projects/${id}/export`, { destinations })),
+};
+
+// The Content Studio is web-only: `access` says whether this session may open it (and what
+// to tell the doctor if not); `workspace` 403s with code "web_only" for non-web sessions.
+export const studioApi = {
+  access: () => data(client.get('/studio/access')),
+  // A designed template: a new picture for one slide's picture box (credits) -> {workspace, image}.
+  regeneratePicture: (projectId, language, slides, slideIndex) =>
+    data(client.post(`/studio/projects/${projectId}/pictures/regenerate`, { language, slides, slide_index: slideIndex })),
+  workspace: (projectId) => data(client.get(`/studio/projects/${projectId}`)),
+  // "Save to project": {language, slides, caption, hashtags, design, template_id} -> workspace.
+  save: (projectId, body) => data(client.put(`/studio/projects/${projectId}`, body)),
+  // Translate the original into `language` (PRO, credits) -> workspace.
+  createVariant: (projectId, language) => data(client.post(`/studio/projects/${projectId}/variants`, { language })),
+  regenerateCaption: (projectId, language) =>
+    data(client.post(`/studio/projects/${projectId}/caption/regenerate`, { language })),
+  // Background photo library (PNG/JPEG/WEBP, 5MB) -> workspace. Slides use one by id on save.
+  uploadBackground: (projectId, file) => postFile(`/studio/projects/${projectId}/background-images`, file),
+  deleteBackground: (projectId, imageId) => data(client.delete(`/studio/projects/${projectId}/background-images/${imageId}`)),
+  // New AI backgrounds for the draft's slides (credits) -> {workspace, slide_backgrounds}; Save applies them.
+  regenerateBackgrounds: (projectId, language, slides) =>
+    data(client.post(`/studio/projects/${projectId}/backgrounds/regenerate`, { language, slides })),
 };
 
 export const templatesApi = {

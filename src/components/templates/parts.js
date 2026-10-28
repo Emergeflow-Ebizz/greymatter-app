@@ -1,0 +1,206 @@
+import { createContext, useContext, useLayoutEffect, useRef } from 'react';
+import { TEMPLATE_WIDTH, getField } from '../../lib/carouselTemplates';
+
+// What every piece of a template slide reads: its fields, the template's sample (the faded
+// hint in an empty field), how to edit (null = read-only), the slide's place in the
+// carousel, the doctor's brand and the slide's picture.
+export const TemplateContext = createContext(null);
+export const useTemplate = () => useContext(TemplateContext);
+
+const stop = (e) => e.stopPropagation();
+
+// One field's text. Read-only it's plain text (nothing when empty); editable it's typed into
+// in place: Enter or clicking away keeps it, Esc puts it back.
+export function T({ path, as: Tag = 'span', className = '', style, label }) {
+  const { fields, sample, edit } = useTemplate();
+  const steps = Array.isArray(path) ? path : [path];
+  const value = getField(fields, steps) ?? '';
+  if (!edit) return value ? <Tag className={className} style={style}>{value}</Tag> : null;
+  return (
+    <Editable as={Tag} className={className} style={style} value={String(value)} hint={String(getField(sample, steps) ?? '')}
+      label={label || steps.join(' ')} onCommit={(next) => edit(steps, next)} />
+  );
+}
+
+function Editable({ as: Tag, className, style, value, hint, label, onCommit }) {
+  const ref = useRef(null);
+  // Uncontrolled while typing (so the caret never jumps); outside changes are copied in.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && document.activeElement !== el && el.textContent !== value) el.textContent = value;
+  }, [value]);
+  return (
+    <Tag ref={ref} className={`tpl-edit ${className}`} style={style} contentEditable="plaintext-only" suppressContentEditableWarning
+      role="textbox" aria-label={`Edit ${label}`} data-hint={hint} spellCheck
+      onPointerDown={stop}
+      onBlur={(e) => {
+        const next = e.currentTarget.textContent.replace(/\s+/g, ' ').trim();
+        if (next !== value) onCommit(next);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
+        if (e.key === 'Escape') { e.currentTarget.textContent = value; e.currentTarget.blur(); }
+      }} />
+  );
+}
+
+// The slide's picture, filling its box exactly (the box has the picture's aspect ratio).
+// Editable, a click opens the picture menu (regenerate, replace, remove).
+export function Pic({ className = '' }) {
+  const { pictureUrl, onPicture, index, templateKey } = useTemplate();
+  const art = pictureUrl
+    ? <img className="tpl-pic-img" src={pictureUrl} alt="" draggable={false} />
+    : <PlaceholderArt kind={templateKey} />;
+  if (!onPicture) return <div className={`tpl-pic ${className}`}>{art}</div>;
+  return (
+    <button type="button" className={`tpl-pic tpl-pic-btn ${className}`} onPointerDown={stop} onClick={() => onPicture(index)}
+      aria-label={`Change slide ${index + 1}'s picture`} title="Regenerate or replace this picture">
+      {art}
+      <span className="tpl-pic-hint">Change picture</span>
+    </button>
+  );
+}
+
+export function Logo({ className = '', text = 'LOGO' }) {
+  const { brand } = useTemplate();
+  return (
+    <span className={`tpl-logo ${className}`}>
+      {brand.logoUrl ? <img src={brand.logoUrl} alt="" /> : text}
+    </span>
+  );
+}
+
+export function Avatar({ className = '' }) {
+  const { brand } = useTemplate();
+  return (
+    <span className={`tpl-avatar ${className}`}>
+      {brand.photoUrl ? <img src={brand.photoUrl} alt="" /> : <PersonGlyph />}
+    </span>
+  );
+}
+
+// "Dr. Kavya Rao / General Physician" with the doctor's photo. Placeholders until set.
+export function DoctorChip({ className = '', inline = false }) {
+  const { brand } = useTemplate();
+  const name = brand.name || 'Dr. Your Name';
+  const role = brand.role || 'Your specialty';
+  return (
+    <span className={`tpl-doctor ${inline ? 'inline' : ''} ${className}`}>
+      <Avatar />
+      <span className="tpl-doctor-text">
+        <b>{name}</b>
+        {inline ? <span> · {role}</span> : <span>{role}</span>}
+      </span>
+    </span>
+  );
+}
+
+export const doctorName = (brand) => brand.name || 'Dr. Your Name';
+export const doctorRole = (brand) => brand.role || 'Your specialty';
+
+export const pad = (n) => String(n).padStart(2, '0');
+
+// Drawn across the whole carousel, so a line runs on from one slide into the next: an SVG as
+// wide as every slide side by side, shifted to this slide's stretch of it.
+export function Across({ height = 675, top = 0, className = '', children }) {
+  const { index, count } = useTemplate();
+  const width = TEMPLATE_WIDTH * count;
+  return (
+    <svg className={`tpl-across ${className}`} width={width} height={height} viewBox={`0 0 ${width} ${height}`}
+      style={{ left: -index * TEMPLATE_WIDTH, top }} aria-hidden="true" focusable="false">
+      {children(width)}
+    </svg>
+  );
+}
+
+// --- Line icons (24px grid), picked by position so cards in a row differ ----------------------
+const ICON_PATHS = {
+  heart: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z',
+  clock: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z',
+  drop: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z',
+  wind: 'M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3M3 12h8',
+  bolt: 'M13 3 5 13h6l-1 8 8-10h-6l1-8Z',
+  thermo: 'M10 14V5a2 2 0 1 1 4 0v9a4 4 0 1 1-4 0Z',
+  shield: 'M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z',
+  home: 'M4 11 12 4l8 7v9H4v-9ZM10 20v-5h4v5',
+  umbrella: 'M3 12a9 9 0 0 1 18 0H3ZM12 12v7a2 2 0 0 0 4 0',
+  pencil: 'M15 5l4 4L8 20H4v-4L15 5Z',
+  chart: 'M4 19V5M4 19h16M8 15l4-4 3 3 5-6',
+  calendar: 'M5 6h14v14H5V6ZM5 10h14M9 3v4M15 3v4',
+  check: 'M5 12.5 10 17l9-10',
+  face: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9 10h.01M15 10h.01M9 15c1.5 1.3 4.5 1.3 6 0',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 11v5M12 8h.01',
+  pulse: 'M3 12h4l2-5 4 10 2-5h6',
+  quote: 'M7 7h4v4c0 3-1.5 5-4 6M15 7h4v4c0 3-1.5 5-4 6',
+};
+
+export function Icon({ name, size = 16, className = '', strokeWidth = 1.9 }) {
+  return (
+    <svg className={`tpl-icon ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d={ICON_PATHS[name] || ICON_PATHS.check} />
+    </svg>
+  );
+}
+
+export const cycleIcon = (names, i) => names[i % names.length];
+
+function PersonGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" width="100%" height="100%" aria-hidden="true" focusable="false">
+      <circle cx="12" cy="9" r="4" fill="currentColor" />
+      <path d="M4.5 21c1-4.2 4-6 7.5-6s6.5 1.8 7.5 6Z" fill="currentColor" />
+    </svg>
+  );
+}
+
+// A drawn stand-in for an empty picture box, in the template's own look, so a slide is
+// never blank before its picture exists (or after the doctor removes it).
+export function PlaceholderArt({ kind }) {
+  const common = { width: '100%', height: '100%', viewBox: '0 0 200 200', 'aria-hidden': true, focusable: 'false', className: 'tpl-placeholder' };
+  if (kind === 'vitals') {
+    return (
+      <svg {...common} fill="none" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M100 160s-56-34-56-78a30 30 0 0 1 56-15 30 30 0 0 1 56 15c0 44-56 78-56 78Z" stroke="#3BC7F0" />
+        <path d="M84 52V34M100 48V26M116 52V34" stroke="#3BC7F0" />
+        <path d="M70 120l18-34 14 44 12-22" stroke="#F06B8F" />
+      </svg>
+    );
+  }
+  if (kind === 'warm') {
+    return (
+      <svg {...common}>
+        <circle cx="86" cy="86" r="46" fill="#E8483A" /><circle cx="86" cy="86" r="22" fill="#C23A2E" />
+        <circle cx="132" cy="124" r="32" fill="#F0705F" /><circle cx="132" cy="124" r="15" fill="#D24C3E" />
+        <circle cx="72" cy="140" r="22" fill="#F48A7B" /><circle cx="72" cy="140" r="10" fill="#E0604F" />
+        <circle cx="150" cy="70" r="7" fill="#FFC94A" /><circle cx="162" cy="88" r="4" fill="#FFC94A" />
+      </svg>
+    );
+  }
+  if (kind === 'guide') {
+    return (
+      <svg {...common} viewBox="0 0 320 180" fill="none" stroke="#5E7F63" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M60 40v76a16 16 0 1 0 12 0V40a6 6 0 0 0-12 0Z" fill="#E3EBE2" /><path d="M78 56h10M78 70h10M78 84h10" />
+        <path d="M160 34 120 48v32c0 28 18 48 40 58 22-10 40-30 40-58V48l-40-14Z" fill="#E3EBE2" /><path d="M160 70v40M140 90h40" />
+        <rect x="226" y="58" width="54" height="50" rx="6" /><path d="M226 74h54M240 50v14M266 50v14M242 92l8 8 16-16" />
+      </svg>
+    );
+  }
+  if (kind === 'pastel') {
+    return (
+      <svg {...common}>
+        <rect x="88" y="40" width="24" height="120" rx="12" fill="#C9BCF7" />
+        <ellipse cx="72" cy="108" rx="30" ry="40" fill="#6A4BE0" /><ellipse cx="128" cy="108" rx="30" ry="40" fill="#6A4BE0" />
+        <rect x="92" y="96" width="16" height="26" rx="8" fill="#8E75F0" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <circle cx="100" cy="100" r="56" fill="#FF6F61" /><circle cx="100" cy="100" r="28" fill="#E5574A" />
+      {[[100, 30], [160, 76], [148, 150], [52, 150], [40, 76]].map(([x, y]) => (
+        <path key={`${x}-${y}`} d={`M${x} ${y - 9}l8 4.5v9l-8 4.5-8-4.5v-9Z`} fill="#C8F031" />
+      ))}
+    </svg>
+  );
+}

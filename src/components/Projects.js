@@ -3,7 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import Layout from './Layout';
 import { projectsApi } from '../api';
 import { errorMessage } from '../api/client';
-import { PROJECT_STATUSES, contentTypeLabel, relativeTime, statusClass } from '../lib/format';
+import { PROJECT_STATUSES, projectTypesLabel, relativeTime, statusClass } from '../lib/format';
+import Loader from './Loader';
 
 export default function Projects() {
   const navigate = useNavigate();
@@ -31,7 +32,7 @@ export default function Projects() {
       </div>
 
       {error && <div className="banner banner-error">{error}</div>}
-      {!projects && !error && <p className="fine">Loading projects…</p>}
+      {!projects && !error && <Loader label="Loading projects…" />}
 
       {projects?.length === 0 && (
         <div className="empty-box">
@@ -49,7 +50,7 @@ export default function Projects() {
           </div>
           <p className="meta mt-6" style={{ color: 'var(--ink-3)' }}>{p.topic}</p>
           <div className="row gap-7 wrap mt-10">
-            <span className="tag">{contentTypeLabel(p.content_type)}</span>
+            <span className="tag">{projectTypesLabel(p)}</span>
             <span className="tag">{p.language}</span>
             <span className="tag tag-muted">{relativeTime(p.updated_at)}</span>
           </div>

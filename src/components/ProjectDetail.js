@@ -1,15 +1,36 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import Layout from './Layout';
 import { useToast } from '../context/ToastContext';
-import { projectsApi } from '../api';
+import { useAuth } from '../context/AuthContext';
+import { projectsApi, studioApi } from '../api';
 import { errorMessage } from '../api/client';
-import { contentTypeLabel, relativeTime, statusClass } from '../lib/format';
-import { CheckIcon } from './Icons';
+import { durationLabel, projectTypesLabel, relativeTime, statusClass } from '../lib/format';
+import { CheckIcon, ExpandIcon } from './Icons';
+import { CarouselFullscreen } from './CarouselViewer';
+import TemplateSlide from './templates/TemplateSlide';
+import { SlideCanvas, brandLockup } from './ContentStudio';
+import ExportSuccess from './ExportSuccess';
+import Loader from './Loader';
+import { DEFAULT_DESIGN, backgroundCss, brandGradient, brandKit } from '../lib/studioDesign';
+import { download, exportProjectFiles, postSlide } from '../lib/slideExport';
 
 const ASSET_LABELS = {
   carousel: 'Carousel', reel: 'Reel', script: 'Video script', images: 'Images', post: 'Post', caption: 'Caption',
 };
+const ALL_TAB = 'all';
+const BACKGROUND_REGENERATION_CREDITS = 2; // the backend's BACKGROUND_REGENERATION_CREDITS
+const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'project';
+
+// How a slide or post is drawn: the project's studio design and brand, or the defaults
+// (with the signed-in doctor's brand) until the workspace has loaded.
+function drawingKit(studio, user) {
+  return {
+    design: studio?.design || DEFAULT_DESIGN,
+    kit: brandKit(studio?.settings),
+    brand: brandLockup(studio?.doctor || user || {}),
+  };
+}
 
 const DESTINATIONS = [
   {
@@ -26,11 +47,107 @@ const DESTINATIONS = [
 
 const svgProps = { width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' };
 
-function AssetBody({ asset }) {
+// The carousel as it will export: the studio's own canvas with the saved design, each slide
+// one panel of the whole (the background and shapes run on across them). Full screen (or a
+// click on a slide) opens it to swipe through like the real thing.
+function DesignedSlides({ slides, studio, user }) {
+  const { design, kit, brand } = drawingKit(studio, user);
+  const [open, setOpen] = useState(null);
+  const photos = Object.fromEntries(studio.background_images.map((img) => [img.id, img.url]));
+  const layout = studio.template_layout;
+  const backgroundUrl = (s) => (s.background_image ? photos[s.background_image.image_id] || null : null);
+  // A designed template draws its own slides; a plain carousel uses the studio canvas.
+  const canvas = (i) => (layout ? (
+    <TemplateSlide layout={layout} slide={slides[i]} index={i} count={slides.length} brand={brand} design={design} kit={kit}
+      pictureUrl={photos[slides[i].template?.image?.image_id] || null} backgroundUrl={backgroundUrl(slides[i])} />
+  ) : (
+    <SlideCanvas slide={slides[i]} index={i} count={slides.length} design={design} kit={kit} brand={brand} readOnly
+      backgroundUrl={backgroundUrl(slides[i])} />
+  ));
+  return (
+    <>
+      <div className="preview-head">
+        <button type="button" className="btn btn-xs btn-secondary row gap-6" onClick={() => setOpen(0)}>
+          <ExpandIcon width={14} height={14} strokeWidth={2} /> Full screen
+        </button>
+      </div>
+      <div className="slide-preview-grid carousel-strip">
+        {slides.map((_, i) => (
+          <div key={i} role="button" tabIndex={0} className="slide-open" aria-label={`Open slide ${i + 1} full screen`}
+            onClick={() => setOpen(i)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpen(i))}>
+            {canvas(i)}
+          </div>
+        ))}
+      </div>
+      {open !== null && <CarouselFullscreen count={slides.length} startIndex={open} renderSlide={canvas} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
+// The single post: its words over its background picture, as it exports.
+function DesignedPost({ post, studio, user }) {
+  const { design, kit, brand } = drawingKit(studio, user);
+  return (
+    <div className="slide-preview-grid">
+      <SlideCanvas slide={postSlide(post)} index={0} design={design} kit={kit} brand={brand} readOnly kicker={false} backgroundUrl={post.urls[0]} />
+    </div>
+  );
+}
+
+// The carousel's background: AI pictures behind the slides, or the doctor's brand gradient.
+// Going back to pictures shows the ones the slides had (free) when they were kept; only
+// "Generate new background images" makes new ones.
+export const hasSavedBackgrounds = (content) => (content?.saved_backgrounds || []).some(Boolean);
+
+function CarouselBackgroundChoice({ content, studio, busy, onPick }) {
+  const templated = Boolean(studio?.template_layout);
+  const photos = content.slides.some((s) => s.background_image);
+  // A designed template: its own look, a background image, or the brand colours. The
+  // pictures inside its slides stay whichever is chosen.
+  const mode = photos ? 'image' : templated && (studio?.design?.background?.kind || 'template') === 'template' ? 'template' : 'gradient';
+  const saved = hasSavedBackgrounds(content);
+  const gradient = brandGradient(studio?.settings?.brand_preferences);
+  const options = [
+    ...(templated ? [['template', 'Template design', 'The template as designed · free']] : []),
+    ['image', saved ? (templated ? 'Background image' : 'Use images') : templated ? 'Generate background' : 'Generate images',
+      saved ? (templated ? 'The background these slides had · free' : 'The pictures these slides had · free')
+        : `AI picture${templated ? '' : 's'} behind the slides · ${BACKGROUND_REGENERATION_CREDITS} credits`],
+    ['gradient', templated ? 'Use brand colours' : 'Use colour gradient', 'Your brand gradient from Settings · free'],
+  ];
+  return (
+    <div className="mt-14">
+      <span className="kicker">Carousel background</span>
+      <div className={`${templated ? 'grid-3' : 'grid-2'} mt-8`} role="radiogroup" aria-label="Carousel background">
+        {options.map(([value, label, sub]) => (
+          <button key={value} type="button" role="radio" aria-checked={mode === value} disabled={busy}
+            className={`toggle-tile ${mode === value ? 'on' : ''}`}
+            onClick={() => mode !== value && onPick(value === 'image' && saved ? 'restore' : value)}>
+            {value === 'gradient' && <span className="bg-choice-swatch" style={{ background: backgroundCss(gradient) }} />}
+            {value === 'image' && <svg {...svgProps} width={20} height={20}><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-9 9" /></svg>}
+            {value === 'template' && <svg {...svgProps} width={20} height={20}><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M3 9h18M9 21V9" /></svg>}
+            <div>
+              <div className="row-title" style={{ fontSize: 13.5 }}>{label}</div>
+              <div className="row-sub" style={{ fontSize: 11.5 }}>{sub}</div>
+            </div>
+          </button>
+        ))}
+      </div>
+      {mode === 'image' && (
+        <button type="button" className="btn btn-tinted btn-block btn-md mt-8" disabled={busy} onClick={() => onPick('image')}>
+          Generate new background images
+        </button>
+      )}
+    </div>
+  );
+}
+
+function AssetBody({ asset, studio, user }) {
   const c = asset.content || {};
   if (asset.status !== 'ready') {
-    return <div className="center" style={{ padding: 22 }}><div className="spinner" /><p className="fine">Generating…</p></div>;
+    return <Loader label="Generating…" />;
   }
+  if (c.slides && studio) return <DesignedSlides slides={c.slides} studio={studio} user={user} />;
+  if (asset.key === 'post' && c.urls?.length && c.heading) return <DesignedPost post={c} studio={studio} user={user} />;
   if (c.slides) {
     return (
       <div className="slides">
@@ -67,15 +184,36 @@ export default function ProjectDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
+  const { user } = useAuth();
   const [project, setProject] = useState(null);
   const [tab, setTab] = useState(null);
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState('');
   const [destinations, setDestinations] = useState(['instagram']);
+  // Studio design, brand and photos for drawing the carousel; null = plain text preview.
+  const [studio, setStudio] = useState(null);
+  const [exported, setExported] = useState(null);
+  const [studioVersion, setStudioVersion] = useState(0);
+  const location = useLocation();
 
   useEffect(() => {
     projectsApi.get(id).then(setProject).catch((e) => setError(errorMessage(e)));
   }, [id]);
+
+  const approvedStrategy = Boolean(project?.strategy_approved);
+  const updatedAt = project?.updated_at;
+  useEffect(() => {
+    if (!approvedStrategy) return undefined;
+    let live = true;
+    studioApi.workspace(id).then((ws) => live && setStudio(ws)).catch(() => live && setStudio(null));
+    return () => { live = false; };
+  }, [id, approvedStrategy, updatedAt, studioVersion]);
+
+  // Back from a studio save: open the carousel so the saved design is what's on screen.
+  // (Also the first tab picked below; "All" leads whenever there is more than one asset.)
+  useEffect(() => {
+    if (location.state?.studioLanguage) setTab('carousel');
+  }, [location.state]);
 
   const run = async (key, call, success) => {
     setBusy(key);
@@ -91,16 +229,32 @@ export default function ProjectDetail() {
 
   const back = () => navigate('/projects');
 
+  // The backend decides web vs. mobile; anything it won't open gets its message verbatim.
+  const openStudio = async () => {
+    setBusy('studio');
+    try {
+      const access = await studioApi.access();
+      if (access.available) navigate(`/projects/${id}/studio`);
+      else toast.error(access.message);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   if (!project) {
     return (
       <Layout kicker="Project" title="Project details" onBack={back}>
-        {error ? <div className="banner banner-error">{error}</div> : <p className="fine">Loading project…</p>}
+        {error ? <div className="banner banner-error">{error}</div> : <Loader label="Loading project…" />}
       </Layout>
     );
   }
 
   const assets = project.assets || [];
-  const active = assets.find((a) => a.key === tab) || assets[0];
+  const showAll = assets.length > 1;
+  const onAll = showAll && (tab === ALL_TAB || !assets.some((a) => a.key === tab));
+  const active = onAll ? null : assets.find((a) => a.key === tab) || assets[0];
   const allReady = assets.length > 0 && assets.every((a) => a.status === 'ready');
   const approved = ['Approved', 'Exported'].includes(project.status);
   const toggleDest = (value) =>
@@ -108,14 +262,92 @@ export default function ProjectDetail() {
   const deviceOn = destinations.includes('device');
   const platforms = DESTINATIONS.filter((d) => destinations.includes(d.value)).map((d) => d.label);
 
-  const doExport = () => {
+  // "Save to device" is made here in the browser: one .zip with every asset at full size
+  // (see exportProjectFiles). It downloads before the export is recorded, so a file that
+  // can't be made never marks the project as exported.
+  const saveToDevice = async () => {
+    const content = (key) => assets.find((a) => a.key === key)?.content || null;
+    const caption = content('caption');
+    const { design, kit, brand } = drawingKit(studio, user);
+    const zip = await exportProjectFiles({
+      fileStem: slug(project.name),
+      design,
+      kit,
+      brand,
+      carousel: content('carousel')?.slides,
+      templateLayout: studio?.template_layout || null,
+      backgroundUrls: Object.fromEntries((studio?.background_images || []).map((img) => [img.id, img.url])),
+      post: content('post'),
+      images: content('images')?.urls,
+      caption: caption?.caption,
+      hashtags: caption?.hashtags,
+      scripts: { 'reel-script': content('reel')?.beats, 'video-script': content('script')?.beats },
+    });
+    download(zip, `${slug(project.name)}-docore.zip`);
+  };
+
+  const doExport = async () => {
     if (destinations.length === 0) {
       toast.error('Choose a platform or save to device first.');
       return;
     }
     const names = [...platforms, ...(deviceOn ? ['this device'] : [])].join(', ');
-    run('export', () => projectsApi.export(project.id, destinations), `Exported to ${names}.`);
+    setBusy('export');
+    try {
+      if (deviceOn) await saveToDevice();
+      setProject(await projectsApi.export(project.id, destinations));
+      setExported(names);
+    } catch (e) {
+      toast.error(e?.response ? errorMessage(e) : `Export failed: ${e.message}`);
+    } finally {
+      setBusy(null);
+    }
   };
+
+  const regenerate = () => {
+    if (onAll) {
+      if (!window.confirm('Regenerate all content? Every asset is written again and the review reopens. This uses 12 AI credits.')) return;
+      run('regen-all', () => projectsApi.regenerateAll(project.id), 'All content regenerated.');
+      return;
+    }
+    run(`regen-${active.key}`, () => projectsApi.regenerateAsset(project.id, active.key), `${ASSET_LABELS[active.key]} regenerated.`);
+  };
+  const regenKey = onAll ? 'regen-all' : `regen-${active?.key}`;
+  // 'image' always makes new pictures (credits); 'restore' and 'gradient' are free.
+  const pickBackground = async (mode) => {
+    if (mode === 'image' && !window.confirm(
+      `Generate new background images for the carousel? The words stay as they are, in every language. `
+      + `This uses ${BACKGROUND_REGENERATION_CREDITS} AI credits and 1 image, and reopens the review.`,
+    )) return;
+    const done = {
+      image: 'New background images are ready.',
+      restore: 'The carousel has its background images back.',
+      gradient: 'The carousel now uses your brand gradient. Your images are kept if you switch back.',
+      template: 'The carousel is back to its template design. Its background image is kept if you switch back.',
+    };
+    await run(`bg-${mode}`, () => projectsApi.setCarouselBackground(project.id, mode), done[mode]);
+    setStudioVersion((v) => v + 1);
+  };
+  const carouselAsset = assets.find((a) => a.key === 'carousel');
+  const backgroundChoice = carouselAsset?.status === 'ready' && carouselAsset.content?.slides?.length > 0 && (
+    <CarouselBackgroundChoice content={carouselAsset.content} studio={studio} busy={busy !== null} onPick={pickBackground} />
+  );
+  const hasCarousel = assets.some((a) => a.key === 'carousel');
+  // Long AI or export calls cover the page with the loader, so nothing is clicked twice.
+  const working = {
+    strategy: ['Creating your content…', 'Writing the copy and designing the images. This can take up to a minute.'],
+    export: deviceOn
+      ? ['Preparing your files…', 'Drawing every slide at full size and packing them into one .zip.']
+      : ['Exporting your content…', 'Sending it to your chosen destinations.'],
+    studio: ['Opening the Content Studio…'],
+    'regen-all': ['Regenerating all content…', 'Writing every asset again and designing new images. This can take up to a minute.'],
+    'bg-image': ['Designing new backgrounds…', 'Your slides keep their words. This can take up to a minute.'],
+    'bg-gradient': ['Applying your brand gradient…'],
+    'bg-restore': ['Bringing back your images…'],
+    'bg-template': ['Back to the template design…'],
+  }[busy] || (busy?.startsWith('regen-')
+    ? [`Regenerating the ${(ASSET_LABELS[busy.slice(6)] || 'asset').toLowerCase()}…`, 'This can take a few seconds.']
+    : null);
 
   return (
     <Layout kicker="Project" title="Project details" onBack={back}>
@@ -127,7 +359,7 @@ export default function ProjectDetail() {
         <h2 className="card-title-lg" style={{ fontSize: 19 }}>{project.name}</h2>
         <p className="body mt-6">{project.topic}</p>
         <div className="mt-12">
-          <div className="kv">Content type <b>{contentTypeLabel(project.content_type)}</b></div>
+          <div className="kv">Content type <b>{projectTypesLabel(project)}</b></div>
           <div className="kv">Language <b>{project.language}</b></div>
           <div className="kv">Audience <b>{project.audience}</b></div>
           <div className="kv">Tone <b>{project.tone}</b></div>
@@ -150,22 +382,43 @@ export default function ProjectDetail() {
 
       {assets.length > 0 && (
         <section className="card">
-          <div className="row gap-7 wrap">
+          <div className="row gap-7 wrap" role="tablist">
+            {showAll && (
+              <button role="tab" aria-selected={onAll} className={`tab-sq ${onAll ? 'on' : ''}`} onClick={() => setTab(ALL_TAB)}>All</button>
+            )}
             {assets.map((a) => (
-              <button key={a.key} className={`tab-sq ${active?.key === a.key ? 'on' : ''}`} onClick={() => setTab(a.key)}>
+              <button key={a.key} role="tab" aria-selected={active?.key === a.key} className={`tab-sq ${active?.key === a.key ? 'on' : ''}`}
+                onClick={() => setTab(a.key)}>
                 {ASSET_LABELS[a.key] || a.key}
               </button>
             ))}
           </div>
-          <div className="mt-12">{active && <AssetBody asset={active} />}</div>
-          {active && (
-            <button
-              className="btn btn-secondary btn-block btn-md mt-14"
-              disabled={busy === `regen-${active.key}`}
-              onClick={() => run(`regen-${active.key}`, () => projectsApi.regenerateAsset(project.id, active.key),
-                `${ASSET_LABELS[active.key]} regenerated.`)}
-            >
-              {busy === `regen-${active.key}` ? 'Regenerating…' : 'Regenerate'}
+          {onAll ? (
+            assets.map((a) => (
+              <div key={a.key} className="asset-section">
+                <span className="kicker">
+                  {ASSET_LABELS[a.key] || a.key}{a.key === 'script' && project.video_seconds ? ` · ${durationLabel(project.video_seconds)}` : ''}
+                </span>
+                <div className="mt-8"><AssetBody asset={a} studio={studio} user={user} /></div>
+                {a.key === 'carousel' && backgroundChoice}
+              </div>
+            ))
+          ) : (
+            <div className="mt-12">
+              {active && <AssetBody asset={active} studio={studio} user={user} />}
+              {active?.key === 'carousel' && backgroundChoice}
+            </div>
+          )}
+          {/* Video scripts now come with a caption; one made before that can add it. */}
+          {project.content_type === 'Video script' && !assets.some((a) => a.key === 'caption') && (
+            <button className="btn btn-tinted btn-block btn-md mt-14" disabled={busy !== null}
+              onClick={() => run('regen-caption', () => projectsApi.regenerateAsset(project.id, 'caption'), 'Caption added.')}>
+              Add a caption · 4 credits
+            </button>
+          )}
+          {(onAll || active) && (
+            <button className="btn btn-secondary btn-block btn-md mt-14" disabled={busy === regenKey} onClick={regenerate}>
+              {busy === regenKey ? 'Regenerating…' : onAll ? 'Regenerate all content' : `Regenerate ${(ASSET_LABELS[active.key] || active.key).toLowerCase()}`}
             </button>
           )}
         </section>
@@ -196,6 +449,11 @@ export default function ProjectDetail() {
           >
             {approved ? 'Approved' : project.reviewed ? 'Approve content' : 'Approve (confirm review first)'}
           </button>
+          {hasCarousel && (
+            <button className="btn btn-tinted btn-block btn-md" disabled={busy === 'studio'} onClick={openStudio}>
+              {busy === 'studio' ? 'Opening…' : 'Web Content Studio'}
+            </button>
+          )}
         </>
       )}
 
@@ -218,7 +476,7 @@ export default function ProjectDetail() {
             <svg {...svgProps} width={20} height={20}><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 19h16" /></svg>
             <div>
               <div className="row-title" style={{ fontSize: 13.5 }}>Save to device</div>
-              <div className="row-sub" style={{ fontSize: 11.5 }}>PNG, PDF and caption .txt at full resolution</div>
+              <div className="row-sub" style={{ fontSize: 11.5 }}>One .zip: slides as PNG and PDF, post, images, caption and scripts</div>
             </div>
             <span style={{ fontWeight: 700 }}>{deviceOn ? 'ON' : 'OFF'}</span>
           </button>
@@ -237,6 +495,9 @@ export default function ProjectDetail() {
             : `Export assets · ${destinations.length} destination${destinations.length === 1 ? '' : 's'}`}
         </button>
       )}
+
+      {working && <Loader overlay label={working[0]} sub={working[1]} />}
+      {exported !== null && <ExportSuccess destinations={exported} onDone={() => navigate('/projects')} />}
     </Layout>
   );
 }

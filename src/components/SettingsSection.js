@@ -8,6 +8,9 @@ import { notificationsApi, plansApi, settingsApi, usersApi } from '../api';
 import { errorMessage } from '../api/client';
 import { CONTENT_TYPES, LANGUAGES, SPECIALIZATIONS, TONES, initials, relativeTime } from '../lib/format';
 import ImagePickRow from './ImagePickRow';
+import BrandColorPanel from './BrandColorPanel';
+import { chosenColours } from '../lib/studioDesign';
+import Loader from './Loader';
 
 /* Building blocks */
 
@@ -29,11 +32,12 @@ function ToggleRow({ label, meta, on, onChange }) {
   );
 }
 
-function Field({ label, children }) {
+function Field({ label, hint, children }) {
   return (
     <label style={{ display: 'block' }}>
       <span className="label">{label}</span>
       {children}
+      {hint && <p className="fine" style={{ margin: '6px 0 0' }}>{hint}</p>}
     </label>
   );
 }
@@ -151,7 +155,7 @@ function PrefsSection({ render }) {
   };
 
   if (error) return <div className="banner banner-error">{error}</div>;
-  if (!prefs) return <p className="fine">Loading…</p>;
+  if (!prefs) return <Loader label="Loading…" />;
   return render(prefs, patch);
 }
 
@@ -268,6 +272,27 @@ function BrandImages() {
   );
 }
 
+// Brand colours are edited as a draft and saved together, so picking eight colours doesn't
+// save eight times.
+function BrandColours({ brand, onSave }) {
+  const saved = { brand_colors: brand.brand_colors || [], brand_gradient: brand.brand_gradient || null };
+  const [draft, setDraft] = useState(saved);
+  const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+  return (
+    <div className="card">
+      <span className="label">Brand colours</span>
+      <p className="fine" style={{ margin: '2px 0 12px' }}>
+        Up to 8 colours and a gradient. Once you pick them, your content uses only these: carousel backgrounds, slide accents and the AI pictures.
+      </p>
+      <BrandColorPanel value={draft} onChange={setDraft} />
+      <div className="row gap-8" style={{ marginTop: 14, justifyContent: 'flex-end' }}>
+        <button type="button" className="btn btn-secondary btn-xs" disabled={!changed} onClick={() => setDraft(saved)}>Undo</button>
+        <button type="button" className="btn btn-primary btn-xs" disabled={!changed} onClick={() => onSave(draft)}>Save colours</button>
+      </div>
+    </div>
+  );
+}
+
 function BrandSection() {
   return (
     <PrefsSection
@@ -277,7 +302,7 @@ function BrandSection() {
         return (
           <>
             <div className="card form">
-              <Field label="Palette">
+              <Field label="Palette" hint={chosenColours(brand).length ? 'Not used: your content follows the brand colours you picked below.' : 'Used until you pick your own brand colours below.'}>
                 <select className="select" value={brand.palette} onChange={(e) => update({ palette: e.target.value }, 'Palette saved.')}>
                   {(PALETTES.includes(brand.palette) ? PALETTES : [brand.palette, ...PALETTES]).map((p) => <option key={p}>{p}</option>)}
                 </select>
@@ -303,6 +328,7 @@ function BrandSection() {
                 </div>
               </div>
             </div>
+            <BrandColours brand={brand} onSave={(colours) => update(colours, 'Brand colours saved.')} />
             <BrandImages />
             <p className="fine">Applied to every template and export.</p>
           </>
@@ -339,11 +365,11 @@ function NotificationsSection() {
   };
 
   if (error) return <div className="banner banner-error">{error}</div>;
-  if (!settings) return <p className="fine">Loading…</p>;
+  if (!settings) return <Loader label="Loading…" />;
 
   return (
     <>
-      <p className="body">Choose how MedScribe reaches you.</p>
+      <p className="body">Choose how DoCore reaches you.</p>
       <div className="list-card">
         {NOTIF_TOGGLES.map(([key, label, meta]) => (
           <ToggleRow key={key} label={label} meta={meta} on={settings[key]} onChange={(on) => toggle(key, label, on)} />
@@ -421,7 +447,7 @@ function PricingSection() {
   const [busy, setBusy] = useState(null);
 
   if (error) return <div className="banner banner-error">{error}</div>;
-  if (!plans) return <p className="fine">Loading plans…</p>;
+  if (!plans) return <Loader label="Loading plans…" />;
 
   const sorted = [...plans].sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier));
   const current = TIER_ORDER.indexOf(user.plan_tier);
@@ -531,14 +557,12 @@ function SecuritySection() {
   return (
     <>
       <div className="list-card">
-        <ToggleRow label="Passcode lock" meta="Required when the app opens" on={user.passcode_lock_enabled}
-          onChange={(on) => toggle('passcode_lock_enabled', 'Passcode lock', on)} />
-        <ToggleRow label="Two-factor authentication" meta="Recommended" on={user.two_factor_enabled}
+        <ToggleRow label="Two-factor authentication" meta={`Email a 6-digit code to ${user.email} at every sign-in`} on={user.two_factor_enabled}
           onChange={(on) => toggle('two_factor_enabled', 'Two-factor authentication', on)} />
       </div>
       <span className="kicker mt-8">Active sessions</span>
       <div className="list-card">
-        {!sessions && <p className="fine" style={{ padding: 16 }}>Loading…</p>}
+        {!sessions && <Loader label="Loading…" size={72} />}
         {sessions && active.length === 0 && <p className="fine" style={{ padding: 16 }}>No active sessions.</p>}
         {active.map((s) => (
           <div key={s.id} className="setting-row" style={{ cursor: 'default' }}>
@@ -550,7 +574,7 @@ function SecuritySection() {
           </div>
         ))}
       </div>
-      <p className="fine">MedScribe never stores patient data.</p>
+      <p className="fine">DoCore never stores patient data.</p>
     </>
   );
 }

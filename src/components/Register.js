@@ -3,17 +3,23 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { errorMessage } from '../api/client';
-import { usersApi } from '../api';
+import { authApi, usersApi } from '../api';
 import ImagePickRow from './ImagePickRow';
+import BrandColorPanel from './BrandColorPanel';
+import { CodeStep } from './Login';
 import { SPECIALIZATIONS, initials } from '../lib/format';
 import '../styles/app.css';
 
 export default function Register() {
   const navigate = useNavigate();
   const toast = useToast();
-  const { register, refreshUser } = useAuth();
+  const { register, verifyRegistration, refreshUser } = useAuth();
+  // Set once the form is accepted: the account waits for the code emailed to this address.
+  const [challenge, setChallenge] = useState(null);
   const [photo, setPhoto] = useState(null);
   const [logo, setLogo] = useState(null);
+  // Optional: carousels without a background photo are drawn in these colours.
+  const [brand, setBrand] = useState({ brand_colors: [], brand_gradient: null, brand_gradients: [] });
   const [form, setForm] = useState({
     name: '',
     specialization: SPECIALIZATIONS[0],
@@ -39,7 +45,7 @@ export default function Register() {
     setBusy(true);
     setError('');
     try {
-      await register({
+      setChallenge(await register({
         name: /^dr\b/i.test(name) ? name : `Dr. ${name}`,
         email: form.email.trim(),
         password: form.password,
@@ -47,8 +53,18 @@ export default function Register() {
         phone: `+91 ${form.phone.trim()}`,
         clinic_name: form.clinic_name.trim() || null,
         clinic_address: form.clinic_address.trim() || null,
-      });
-      // Registration signs the account in, so the images can upload straight away.
+        brand: brand.brand_colors.length || brand.brand_gradients.length ? brand : null,
+      }));
+    } catch (err) {
+      setError(errorMessage(err, 'Registration failed'));
+    }
+    setBusy(false);
+    return undefined;
+  };
+
+  // The code verified: the account exists and is signed in, so the images can upload now.
+  const finish = async () => {
+    try {
       const uploads = [photo && usersApi.uploadPhoto(photo), logo && usersApi.uploadLogo(logo)].filter(Boolean);
       if (uploads.length) {
         const results = await Promise.allSettled(uploads);
@@ -60,24 +76,46 @@ export default function Register() {
           return undefined;
         }
       }
-      toast('Practice registered. Welcome to MedScribe.');
+      toast('Email verified. Welcome to DoCore.');
       navigate('/home', { replace: true });
     } catch (err) {
-      setError(errorMessage(err, 'Registration failed'));
-      setBusy(false);
+      toast.error(errorMessage(err));
+      navigate('/home', { replace: true });
     }
     return undefined;
   };
+
+  if (challenge) {
+    return (
+      <div className="auth-page">
+        <CodeStep
+          challenge={challenge}
+          verify={verifyRegistration}
+          resend={authApi.resendRegistrationCode}
+          onVerified={finish}
+          onBack={(message) => {
+            setChallenge(null);
+            setError(message);
+          }}
+          kicker="Verify your email"
+          minutes={Math.round((challenge.expires_in || 600) / 60)}
+          codeLabel="Verification code"
+          submitLabel="Verify and create account"
+          backLabel="Edit my details"
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="auth-page">
       <form className="auth-card form" style={{ gap: 15 }} onSubmit={handleSubmit}>
         <div>
-          <span className="kicker kicker-brand" style={{ fontSize: 11 }}>Step 1 of 1</span>
+          <span className="kicker kicker-brand" style={{ fontSize: 11 }}>Step 1 of 2</span>
           <h1 className="auth-title" style={{ fontSize: 25, marginTop: 7 }}>Register your practice</h1>
           <p className="body mt-8" style={{ fontSize: 14 }}>
-            These details brand every asset MedScribe generates. Your name, photo and clinic lockup appear on carousels
-            and posts. Fields marked <span className="req">*</span> are required.
+            These details brand every asset DoCore generates. Your name, photo and clinic lockup appear on carousels
+            and posts. Next, we email you a code to verify your address. Fields marked <span className="req">*</span> are required.
           </p>
         </div>
 
@@ -132,9 +170,18 @@ export default function Register() {
           onPick={setLogo}
         />
 
+        <div className="card">
+          <span className="label">Brand colours</span>
+          <p className="fine" style={{ margin: '2px 0 12px' }}>
+            Optional. Choose up to 8 colours and up to 6 gradients. Carousels that don&apos;t use a background photo are drawn in your main gradient, and the Content Studio offers all of them.
+            You can change them later in Settings &rarr; Brand.
+          </p>
+          <BrandColorPanel value={brand} onChange={setBrand} disabled={busy} multipleGradients />
+        </div>
+
         {error && <div className="banner banner-error">{error}</div>}
         <button type="submit" className="btn btn-primary btn-block btn-lg" disabled={busy}>
-          {busy ? 'Creating account…' : 'Create account'}
+          {busy ? 'Sending code…' : 'Continue'}
         </button>
         <button type="button" className="btn btn-ghost btn-block btn-md" onClick={() => navigate('/login')}>
           Back to sign in

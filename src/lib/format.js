@@ -2,6 +2,7 @@ export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'
 export const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export const CONTENT_TYPES = [
+  { value: 'All', label: 'All' },
   { value: 'Carousel', label: 'Carousel' },
   { value: 'Reel content', label: 'Reel content' },
   { value: 'Video script', label: 'Video script' },
@@ -9,6 +10,52 @@ export const CONTENT_TYPES = [
   { value: 'Single Post', label: 'Single post' },
 ];
 
+// What "Generate" makes for each content type (the backend's ASSETS_BY_CONTENT_TYPE).
+export const CONTENT_TYPE_OUTPUT = {
+  All: 'Everything: carousel, reel, video script, single post and caption. The carousel pictures run across its slides.',
+  Carousel: 'A carousel whose background picture runs across the slides, plus a caption.',
+  'Reel content': 'A 30-second reel script, plus a caption.',
+  'Video script': 'A video script as long as you choose below, plus a caption with hashtags.',
+  Images: 'A set of 4 images.',
+  'Single Post': 'One post: a picture with its words on it, plus a caption.',
+};
+
+// "Carousel and Reel content": the content types a project makes, in words.
+export function contentTypesLabel(types) {
+  const labels = (types || []).map(contentTypeLabel);
+  return labels.length <= 1 ? labels[0] || '' : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+}
+
+// A project's content types in words (older projects have only content_type).
+export const projectTypesLabel = (p) => contentTypesLabel(p?.content_types?.length ? p.content_types : [p?.content_type]);
+
+// What a choice of several content types makes (one caption covers them all).
+export function contentTypesOutput(types) {
+  if (!types?.length) return 'Choose at least one type of content.';
+  if (types.length === 1) return CONTENT_TYPE_OUTPUT[types[0]];
+  const parts = { Carousel: 'a carousel', 'Reel content': 'a 30-second reel script', 'Video script': 'a video script of the length you choose', Images: 'a set of 4 images', 'Single Post': 'a single post' };
+  const made = types.map((t) => parts[t]);
+  const withCaption = types.some((t) => t !== 'Images') ? ', plus one caption for them all' : '';
+  return `${made.slice(0, -1).join(', ')} and ${made[made.length - 1]}${withCaption}.`.replace(/^./, (c) => c.toUpperCase());
+}
+
+// The video script's length: the create page's slider, in seconds. Mirrors the backend's
+// MIN/MAX/DEFAULT_VIDEO_SECONDS (app/services/providers/common.py).
+export const VIDEO_SECONDS = { min: 30, max: 300, step: 15, default: 90 };
+
+// Whether these content types make a video script (Video script, or All).
+export const makesVideoScript = (types) => types.includes('Video script') || types.includes('All');
+
+// 90 -> "1 min 30 s", 120 -> "2 min", 45 -> "45 s".
+export function durationLabel(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  if (!minutes) return `${rest} s`;
+  return `${minutes} min${rest ? ` ${rest} s` : ''}`;
+}
+
+// The languages content is made in: English by default, Hindi and Marathi on Pro (Sarvam
+// translates the English copy). Mirrors the backend's Language enum.
 export const LANGUAGES = [
   { value: 'English', label: 'English' },
   { value: 'Hindi', label: 'हिन्दी' },
@@ -83,6 +130,18 @@ export function applySwaps(plan) {
     .sort((a, b) => a.day_index - b.day_index);
 }
 
+// A plan the server just rearranged (a trending series) drops this browser's swaps, so its
+// days show where the server put them.
+export function clearSwaps(planId) {
+  try { localStorage.removeItem(swapKey(planId)); } catch { /* storage unavailable */ }
+}
+
+// "Thu 8 Oct": a planned day's date, for messages.
+export function shortDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
 export function saveSwap(planId, days, fromIndex, toIndex) {
   const order = Object.fromEntries(days.map((d) => [d.id, d.day_index]));
   const a = days.find((d) => d.day_index === fromIndex);
@@ -94,7 +153,8 @@ export function saveSwap(planId, days, fromIndex, toIndex) {
 
 // Same display as the mobile app: the day's label is the headline, with its
 // news source (when the backend provides one) or the topic underneath.
-export const dayTitle = (day) => day.label || day.topic;
+// A trending series' day is titled by its topic; its label is the angle, shown beside it.
+export const dayTitle = (day) => (day.trend_id ? day.topic : day.label || day.topic);
 export function daySubtitle(day) {
   if (day.source_name) return `Source: ${day.source_name}`;
   return day.topic !== dayTitle(day) ? day.topic : '';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import Layout from './Layout';
 import { AcceptFirstDialog } from './Dialog';
 import { useToast } from '../context/ToastContext';
@@ -8,9 +8,11 @@ import { errorMessage } from '../api/client';
 import {
   DAY_NAMES, DAY_SHORT, applySwaps, dayStatus, daySubtitle, dayTitle, saveSwap, statusClass, todayIndex, weekRange,
 } from '../lib/format';
+import Loader from './Loader';
 
 export default function WeeklyPlan() {
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
   const [plan, setPlan] = useState(null);
   const [hoverDay, setHoverDay] = useState(null);
@@ -18,15 +20,22 @@ export default function WeeklyPlan() {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState('');
   const [, setSwapVersion] = useState(0);
+  // Next week as it stands: the days a trending series ran into (null when none).
+  const [nextWeek, setNextWeek] = useState(null);
 
+  // Refetch on every visit, including a re-navigation to this page after a trending topic
+  // was added to the plan from the top bar.
   useEffect(() => {
     weeklyPlanApi.get().then(setPlan).catch((e) => setError(errorMessage(e)));
-  }, []);
+    weeklyPlanApi.next().then(setNextWeek).catch(() => setNextWeek(null));
+  }, [location.key]);
 
   if (!plan) {
     return (
       <Layout kicker="This week" title="Weekly plan">
-        {error ? <div className="banner banner-error">{error}</div> : <p className="fine">Loading your plan…</p>}
+        {error ? <div className="banner banner-error">{error}</div> : (
+          <Loader label="Loading your plan…" sub="A new week searches the latest health news first, which can take up to a minute." />
+        )}
       </Layout>
     );
   }
@@ -89,6 +98,7 @@ export default function WeeklyPlan() {
               <div className="row gap-8">
                 <span className="day-name">{DAY_NAMES[d.day_index]}</span>
                 {d.day_index === today && <span className="pill pill-today">Today</span>}
+                {d.trend_id && <span className="pill pill-series" title="Part of a 7-day series on a trending topic">Series · {d.label}</span>}
               </div>
               <span className={statusClass(status)}>{status}</span>
             </div>
@@ -144,6 +154,22 @@ export default function WeeklyPlan() {
           </section>
         );
       })}
+
+      {nextWeek?.days?.length > 0 && (
+        <section className="card next-week">
+          <span className="kicker">Next week · {weekRange(nextWeek.week_start).range}</span>
+          <p className="meta" style={{ margin: '4px 0 10px' }}>
+            Your trending series continues here. The rest of next week is planned from the news when it starts.
+          </p>
+          {nextWeek.days.map((d) => (
+            <div key={d.id} className="next-week-row">
+              <span className="day-name">{DAY_NAMES[d.day_index]}</span>
+              <span className="next-week-topic">{dayTitle(d)}</span>
+              {d.trend_id && <span className="pill pill-series">{d.label}</span>}
+            </div>
+          ))}
+        </section>
+      )}
 
       {notice && (
         <AcceptFirstDialog

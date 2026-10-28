@@ -7,10 +7,11 @@ import { useToast } from '../context/ToastContext';
 import { projectsApi, weeklyPlanApi } from '../api';
 import { errorMessage } from '../api/client';
 import {
-  DAY_NAMES, DAY_SHORT, applySwaps, contentTypeLabel, dayStatus, daySubtitle, dayTitle, greeting, relativeTime,
+  DAY_NAMES, DAY_SHORT, applySwaps, dayStatus, daySubtitle, dayTitle, greeting, projectTypesLabel, relativeTime,
   statusClass, statusInk, todayIndex,
 } from '../lib/format';
 import { ChevronRightIcon } from './Icons';
+import Loader from './Loader';
 
 export default function Home() {
   const navigate = useNavigate();
@@ -23,10 +24,11 @@ export default function Home() {
   const [accepting, setAccepting] = useState(false);
   const [error, setError] = useState('');
 
+  // Loaded separately: projects show at once, while this week's plan (built from a news
+  // search the first time each week, about a minute) fills in when it's ready.
   useEffect(() => {
-    Promise.all([weeklyPlanApi.get(), projectsApi.list()])
-      .then(([p, pr]) => { setPlan(p); setProjects(pr); })
-      .catch((e) => setError(errorMessage(e)));
+    weeklyPlanApi.get().then(setPlan).catch((e) => { setPlan(false); setError(errorMessage(e)); });
+    projectsApi.list().then(setProjects).catch((e) => setError(errorMessage(e)));
   }, []);
 
   const today = todayIndex();
@@ -79,6 +81,12 @@ export default function Home() {
           <span className="hero-chip">{user?.plan_tier} plan</span>
         </div>
       </section>
+
+      {plan === null && (
+        <section className="card card-shadow">
+          <Loader label="Getting this week's plan ready…" sub="We're reading this week's health news in your specialty. The first visit each week takes about a minute; the rest of Home is ready to use." />
+        </section>
+      )}
 
       {todayDay && (
         <section className="card card-shadow">
@@ -152,7 +160,7 @@ export default function Home() {
                 <div>
                   <div className="row-title">{p.name}</div>
                   <div className="row-sub">
-                    {contentTypeLabel(p.content_type)} · {p.language} · {relativeTime(p.updated_at)}
+                    {projectTypesLabel(p)} · {p.language} · {relativeTime(p.updated_at)}
                   </div>
                 </div>
                 <ChevronRightIcon width={18} height={18} strokeWidth={2} />
@@ -172,7 +180,7 @@ export default function Home() {
             <button key={p.id} className="line-row" onClick={() => navigate(`/projects/${p.id}`)}>
               <div>
                 <div className="row-title">{p.name}</div>
-                <div className="row-sub">{contentTypeLabel(p.content_type)} · {relativeTime(p.updated_at)}</div>
+                <div className="row-sub">{projectTypesLabel(p)} · {relativeTime(p.updated_at)}</div>
               </div>
               <span className={statusClass(p.status)}>{p.status}</span>
             </button>
