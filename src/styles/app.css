@@ -64,6 +64,7 @@
 .sidebar-collapsed .signed-in { padding: 8px 0; border: 0; background: none; }
 .sidebar-collapsed .signed-in-row { justify-content: center; margin-top: 0; }
 .brand-mark { width: 30px; height: 30px; object-fit: contain; }
+.brand-wordmark { display: block; height: 20px; width: auto; }
 .nav { display: flex; flex-direction: column; gap: 5px; flex: 1; }
 .nav-item {
   display: flex; align-items: center; gap: 11px; padding: 11px 12px; border-radius: 10px;
@@ -481,6 +482,8 @@ button.setting-row:hover { background: var(--canvas); }
   animation: fadeUp .24s var(--ease);
 }
 .auth-logo { width: 48px; height: 48px; object-fit: contain; margin-bottom: 22px; }
+.auth-lockup { margin: 0 0 18px; line-height: 0; }
+.auth-lockup img { height: 96px; width: auto; }
 .auth-title { margin: 0; font: 700 30px/1.15 var(--display); letter-spacing: -.02em; color: var(--ink); }
 .auth-sub { margin: 10px 0 28px; max-width: 290px; font: 400 15px/1.55 var(--body); color: var(--ink-3); }
 .auth-input { height: 52px; margin-bottom: 16px; }

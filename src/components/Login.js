@@ -149,9 +149,8 @@ export default function Login() {
   return (
     <div className="auth-page">
       <form className="auth-card" onSubmit={handleSignIn}>
-        <img src="/assets/docore-mark.png" alt="DoCore" className="auth-logo" />
-        <span className="kicker kicker-brand" style={{ fontSize: 11, marginBottom: 8 }}>Clinician companion</span>
-        <h1 className="auth-title">DoCore</h1>
+        <h1 className="auth-lockup"><img src="/assets/docore-lockup.png" alt="DoCore" /></h1>
+        <span className="kicker kicker-brand" style={{ fontSize: 11 }}>Clinician companion</span>
         <p className="auth-sub">Plan, generate and approve patient-education content in English, Hindi and Marathi.</p>
 
         <label className="label" htmlFor="email">Email</label>
