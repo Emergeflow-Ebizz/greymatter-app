@@ -4,11 +4,11 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { notificationsApi, trendingApi, weeklyPlanApi } from '../api';
 import { errorMessage } from '../api/client';
-import { clearSwaps, relativeTime, shortDate } from '../lib/format';
+import { clearSwaps, planLabel, relativeTime, shortDate } from '../lib/format';
 import Avatar from './Avatar';
 import Dialog from './Dialog';
 import {
-  BellIcon, CalendarIcon, ChevronLeftIcon, CloseIcon, FolderIcon, HomeIcon, PanelIcon, PlusIcon, SettingsIcon, TrendingIcon,
+  BellIcon, CalendarIcon, CheckIcon, ChevronLeftIcon, CloseIcon, FolderIcon, HomeIcon, PanelIcon, PlusIcon, SettingsIcon, TrendingIcon,
 } from './Icons';
 import '../styles/app.css';
 import Loader from './Loader';
@@ -40,16 +40,20 @@ function TrendingDialog({ onClose }) {
   const toast = useToast();
   const [topics, setTopics] = useState(null);
   const [error, setError] = useState('');
-  const [busyId, setBusyId] = useState(null);
+  const [busy, setBusy] = useState(false);
+  // The topic picked in the list; "Use this topic" then plans it.
+  const [pickedId, setPickedId] = useState(null);
 
   useEffect(() => {
     trendingApi.list().then(setTopics).catch((e) => setError(errorMessage(e)));
   }, []);
 
+  const picked = topics?.find((t) => t.id === pickedId) || null;
+
   // Plans seven days on the trend from the next open day (days already done stay), then
   // shows the plan.
-  const pick = async (t) => {
-    setBusyId(t.id);
+  const use = async (t) => {
+    setBusy(true);
     try {
       const { plan, next_week: nextWeek, planned, already_planned: alreadyPlanned } = await weeklyPlanApi.addTrending(t.id);
       [plan, nextWeek].forEach((p) => p && clearSwaps(p.id));
@@ -61,7 +65,7 @@ function TrendingDialog({ onClose }) {
         ? `"${t.topic}" is already planned, from ${shortDate(first.date)}.`
         : `Planned ${planned.length} days on "${t.topic}": ${shortDate(first.date)} to ${shortDate(last.date)}.`);
     } catch (e) {
-      setBusyId(null);
+      setBusy(false);
       if (e?.response?.status === 409) {
         // No open days left to plan - fall back to starting content from it.
         toast.error(errorMessage(e));
@@ -74,37 +78,59 @@ function TrendingDialog({ onClose }) {
   };
 
   return (
-    <Dialog onClose={onClose} wide label="Trending topics">
-      <div className="card-head">
-        <div>
-          <span className="kicker kicker-brand">This week in your specialty</span>
-          <h3 className="dialog-title mt-4">Top trending topics</h3>
-        </div>
-        <button className="icon-btn icon-btn-sm" onClick={onClose} aria-label="Close">
-          <CloseIcon width={15} height={15} />
-        </button>
-      </div>
-      <p className="meta" style={{ margin: '6px 0 12px' }}>
-        Real health news picked for you this week (other doctors see different stories). Pick one to plan the next 7 open days around it: days you've already done stay as they are. 2 credits.
-      </p>
-      {error && <div className="banner banner-error">{error}</div>}
-      {/* The first look each week searches the news, which can take a little while. */}
-      {!topics && !error && <Loader label="Finding this week's news for your specialty…" size={72} />}
-      {topics?.length === 0 && <p className="fine">No trending topics right now.</p>}
-      <div className="dialog-list">
-        {topics?.map((t, i) => (
-          <button key={t.id} className="trend-row" disabled={busyId !== null} onClick={() => pick(t)}>
-            <span className="trend-rank">{String(i + 1).padStart(2, '0')}</span>
-            <div>
-              <div className="trend-topic">{t.topic}</div>
-              {t.description && <div className="trend-desc">{t.description}</div>}
-              <div className="trend-genre">{t.genre}</div>
-            </div>
-            {t.growth && <span className="pill pill-growth">{t.growth}</span>}
+    <>
+      <Dialog onClose={busy ? () => {} : onClose} wide label="Trending topics">
+        <div className="card-head">
+          <div>
+            <span className="kicker kicker-brand">This week in your specialty</span>
+            <h3 className="dialog-title mt-4">Top trending topics</h3>
+          </div>
+          <button className="icon-btn icon-btn-sm" onClick={onClose} aria-label="Close">
+            <CloseIcon width={15} height={15} />
           </button>
-        ))}
-      </div>
-    </Dialog>
+        </div>
+        <p className="meta" style={{ margin: '6px 0 12px' }}>
+          Real health news picked for you this week (other doctors see different stories). Pick one to plan the next 7 open days around it: days you've already done stay as they are. 2 credits.
+        </p>
+        {error && <div className="banner banner-error">{error}</div>}
+        {/* The first look each week searches the news, which can take a little while. */}
+        {!topics && !error && <Loader label="Finding this week's news for your specialty…" size={72} />}
+        {topics?.length === 0 && <p className="fine">No trending topics right now.</p>}
+        <div className="dialog-list">
+          {topics?.map((t, i) => {
+            const on = t.id === pickedId;
+            return (
+              <button key={t.id} className={`trend-row ${on ? 'on' : ''} ${t.selected ? 'added' : ''}`} disabled={busy}
+                aria-pressed={on} onClick={() => setPickedId(on ? null : t.id)}>
+                <span className="trend-check" aria-hidden="true">
+                  {(on || t.selected) && <CheckIcon width={13} height={13} strokeWidth={3} />}
+                </span>
+                <span className="trend-rank">{String(i + 1).padStart(2, '0')}</span>
+                <div>
+                  <div className="trend-topic">
+                    {t.topic}
+                    {t.hot && <span className="pill pill-hot">Hot</span>}
+                  </div>
+                  {t.description && <div className="trend-desc">{t.description}</div>}
+                  <div className="trend-genre">{t.genre}</div>
+                  {t.selected && <div className="trend-added">Added to plan</div>}
+                </div>
+                {t.growth && <span className="pill pill-growth">{t.growth}</span>}
+              </button>
+            );
+          })}
+        </div>
+        {topics?.length > 0 && (
+          <div className="dialog-foot">
+            <button className="btn btn-primary btn-block btn-md" disabled={!picked || busy} onClick={() => use(picked)}>
+              {busy ? 'Planning…' : 'Use this topic'}
+            </button>
+          </div>
+        )}
+      </Dialog>
+      {/* Writing the series and filling the plan can take a little while. */}
+      {busy && <Loader overlay label="Planning your week…" sub="Writing seven days of topics on this trend and adding them to your weekly plan. This can take up to a minute." />}
+    </>
   );
 }
 
@@ -193,14 +219,14 @@ export default function Layout({ kicker, title, onBack, full = false, fill = fal
           ))}
         </nav>
         {user && (
-          <div className="signed-in" title={collapsed ? `${user.name} · ${user.plan_tier} plan` : undefined}>
+          <div className="signed-in" title={collapsed ? `${user.name} · ${planLabel(user)}` : undefined}>
             <span className="kicker">Signed in</span>
             <div className="signed-in-row">
               <Avatar user={user} />
               <div>
                 <div className="signed-in-name">{user.name}</div>
                 <div className="signed-in-meta">
-                  {[user.specialization, `${user.plan_tier} plan`].filter(Boolean).join(' · ')}
+                  {[user.specialization, planLabel(user)].filter(Boolean).join(' · ')}
                 </div>
               </div>
             </div>

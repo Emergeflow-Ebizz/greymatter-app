@@ -1,5 +1,5 @@
-import { createContext, useContext, useLayoutEffect, useRef } from 'react';
-import { TEMPLATE_WIDTH, getField } from '../../lib/carouselTemplates';
+import { Children, cloneElement, createContext, useContext, useLayoutEffect, useRef } from 'react';
+import { TEMPLATE_HEIGHT, TEMPLATE_WIDTH, getField } from '../../lib/carouselTemplates';
 
 // What every piece of a template slide reads: its fields, the template's sample (the faded
 // hint in an empty field), how to edit (null = read-only), the slide's place in the
@@ -9,20 +9,80 @@ export const useTemplate = () => useContext(TemplateContext);
 
 const stop = (e) => e.stopPropagation();
 
+// --- Movable design elements ----------------------------------------------------------------
+// Every design piece of a slide (kicker, footer, badges, lines, shapes, pictures, text blocks)
+// has a stable id, and the slide's `elements` move, scale, recolour, hide or re-word it:
+// {dx, dy} in percent of the canvas, `scale`, `hidden`, `color` (#RRGGBB) and `text`. The same
+// overrides are drawn in the studio, on the project page and in every export.
+// `size` is the canvas in the px the slide is drawn in (540x675 for a template slide).
+export const ElementsContext = createContext({ elements: {}, size: { w: TEMPLATE_WIDTH, h: TEMPLATE_HEIGHT }, grab: null, selected: null });
+export const useElements = () => useContext(ElementsContext);
+
+export const isMoved = (el) => Boolean(el && (el.dx || el.dy || (el.scale ?? 1) !== 1));
+// True when an override changes nothing, so the slide can drop its key.
+export const isPlainElement = (el) => !el || (!isMoved(el) && !el.hidden && !el.color && (el.text ?? null) === null);
+
+// `paint`: what a colour override paints - 'text' (CSS color) or 'none' (an SVG line reads
+// the colour itself; a picture has none).
+export function elementStyle(el, size, paint = 'text') {
+  if (!el) return {};
+  const style = {};
+  if (el.dx || el.dy) style.translate = `${((el.dx || 0) / 100) * size.w}px ${((el.dy || 0) / 100) * size.h}px`;
+  if ((el.scale ?? 1) !== 1) style.scale = String(el.scale);
+  if (el.hidden) style.visibility = 'hidden';
+  if (el.color && paint === 'text') style.color = el.color;
+  return style;
+}
+
+// Wraps one element (a DOM element, or a part below that passes its props on) with its id.
+// Its override is applied in place, without adding DOM, so the template's CSS still fits. In
+// the studio (`grab` set) a press on it selects it and starts a move.
+// `kind`: 'text' (decorative words: colour and wording), 'block' (a slide's own text field:
+// colour), 'shape' (colour), 'line' (an SVG line: colour), 'image' (no colour).
+export function Movable({ id, kind = 'shape', label, children }) {
+  const { elements, size, grab, selected } = useElements();
+  const child = Children.only(children);
+  const el = elements?.[id];
+  const props = {
+    'data-el': id,
+    'data-el-kind': kind,
+    'data-el-label': label || undefined,
+    style: { ...child.props.style, ...elementStyle(el, size, kind === 'image' || kind === 'line' ? 'none' : 'text') },
+  };
+  if (isMoved(el)) props['data-el-moved'] = '';
+  if (grab) {
+    props.className = `${child.props.className || ''} tpl-el${selected === id ? ' sel' : ''}`.trim();
+    const own = child.props.onPointerDown;
+    props.onPointerDown = (e) => { own?.(e); grab(e, id); };
+  }
+  return kind === 'text' && el?.text != null ? cloneElement(child, props, el.text) : cloneElement(child, props);
+}
+
+// The override colour of an element, for SVG parts that paint their own strokes.
+export const useElementColor = (id) => useElements().elements?.[id]?.color || null;
+
+// An element id from a field path: 'title', ['items', 0, 'label'] -> 'items-0-label'.
+export const fieldId = (steps) => steps.join('-').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40);
+
 // One field's text. Read-only it's plain text (nothing when empty); editable it's typed into
-// in place: Enter or clicking away keeps it, Esc puts it back.
-export function T({ path, as: Tag = 'span', className = '', style, label }) {
+// in place: Enter or clicking away keeps it, Esc puts it back. Each field is also a movable
+// text block, with an id from its path.
+export function T({ path, as: Tag = 'span', className = '', style, label, el }) {
   const { fields, sample, edit } = useTemplate();
   const steps = Array.isArray(path) ? path : [path];
   const value = getField(fields, steps) ?? '';
-  if (!edit) return value ? <Tag className={className} style={style}>{value}</Tag> : null;
+  if (!edit && !value) return null;
   return (
-    <Editable as={Tag} className={className} style={style} value={String(value)} hint={String(getField(sample, steps) ?? '')}
-      label={label || steps.join(' ')} onCommit={(next) => edit(steps, next)} />
+    <Movable id={el || fieldId(steps)} kind="block">
+      {edit ? (
+        <Editable as={Tag} className={className} style={style} value={String(value)} hint={String(getField(sample, steps) ?? '')}
+          label={label || steps.join(' ')} onCommit={(next) => edit(steps, next)} />
+      ) : <Tag className={className} style={style}>{value}</Tag>}
+    </Movable>
   );
 }
 
-function Editable({ as: Tag, className, style, value, hint, label, onCommit }) {
+function Editable({ as: Tag, className, style, value, hint, label, onCommit, ...rest }) {
   const ref = useRef(null);
   // Uncontrolled while typing (so the caret never jumps); outside changes are copied in.
   useLayoutEffect(() => {
@@ -30,9 +90,9 @@ function Editable({ as: Tag, className, style, value, hint, label, onCommit }) {
     if (el && document.activeElement !== el && el.textContent !== value) el.textContent = value;
   }, [value]);
   return (
-    <Tag ref={ref} className={`tpl-edit ${className}`} style={style} contentEditable="plaintext-only" suppressContentEditableWarning
+    <Tag {...rest} ref={ref} className={`tpl-edit ${className}`} style={style} contentEditable="plaintext-only" suppressContentEditableWarning
       role="textbox" aria-label={`Edit ${label}`} data-hint={hint} spellCheck
-      onPointerDown={stop}
+      onPointerDown={(e) => { stop(e); rest.onPointerDown?.(e); }}
       onBlur={(e) => {
         const next = e.currentTarget.textContent.replace(/\s+/g, ' ').trim();
         if (next !== value) onCommit(next);
@@ -45,53 +105,61 @@ function Editable({ as: Tag, className, style, value, hint, label, onCommit }) {
 }
 
 // The slide's picture, filling its box exactly (the box has the picture's aspect ratio).
-// Editable, a click opens the picture menu (regenerate, replace, remove).
-export function Pic({ className = '' }) {
+// Editable, a click opens the picture menu (regenerate, replace, remove). A movable element.
+export function Pic({ className = '', el = 'pic' }) {
   const { pictureUrl, onPicture, index, templateKey } = useTemplate();
   const art = pictureUrl
     ? <img className="tpl-pic-img" src={pictureUrl} alt="" draggable={false} />
     : <PlaceholderArt kind={templateKey} />;
-  if (!onPicture) return <div className={`tpl-pic ${className}`}>{art}</div>;
+  if (!onPicture) return <Movable id={el} kind="image"><div className={`tpl-pic ${className}`}>{art}</div></Movable>;
   return (
-    <button type="button" className={`tpl-pic tpl-pic-btn ${className}`} onPointerDown={stop} onClick={() => onPicture(index)}
-      aria-label={`Change slide ${index + 1}'s picture`} title="Regenerate or replace this picture">
-      {art}
-      <span className="tpl-pic-hint">Change picture</span>
-    </button>
+    <Movable id={el} kind="image">
+      <button type="button" className={`tpl-pic tpl-pic-btn ${className}`} onPointerDown={stop} onClick={() => onPicture(index)}
+        aria-label={`Change slide ${index + 1}'s picture`} title="Regenerate or replace this picture">
+        {art}
+        <span className="tpl-pic-hint">Change picture</span>
+      </button>
+    </Movable>
   );
 }
 
-export function Logo({ className = '', text = 'LOGO' }) {
+export function Logo({ className = '', text = 'LOGO', el = 'logo' }) {
   const { brand } = useTemplate();
   return (
-    <span className={`tpl-logo ${className}`}>
-      {brand.logoUrl ? <img src={brand.logoUrl} alt="" /> : text}
-    </span>
+    <Movable id={el} kind="image">
+      <span className={`tpl-logo ${className}`}>
+        {brand.logoUrl ? <img src={brand.logoUrl} alt="" /> : text}
+      </span>
+    </Movable>
   );
 }
 
-export function Avatar({ className = '' }) {
+export function Avatar({ className = '', el = 'photo' }) {
   const { brand } = useTemplate();
   return (
-    <span className={`tpl-avatar ${className}`}>
-      {brand.photoUrl ? <img src={brand.photoUrl} alt="" /> : <PersonGlyph />}
-    </span>
+    <Movable id={el} kind="image">
+      <span className={`tpl-avatar ${className}`}>
+        {brand.photoUrl ? <img src={brand.photoUrl} alt="" /> : <PersonGlyph />}
+      </span>
+    </Movable>
   );
 }
 
 // "Dr. Kavya Rao / General Physician" with the doctor's photo. Placeholders until set.
-export function DoctorChip({ className = '', inline = false }) {
+export function DoctorChip({ className = '', inline = false, el = 'doctor' }) {
   const { brand } = useTemplate();
   const name = brand.name || 'Dr. Your Name';
   const role = brand.role || 'Your specialty';
   return (
-    <span className={`tpl-doctor ${inline ? 'inline' : ''} ${className}`}>
-      <Avatar />
-      <span className="tpl-doctor-text">
-        <b>{name}</b>
-        {inline ? <span> · {role}</span> : <span>{role}</span>}
+    <Movable id={el} kind="block">
+      <span className={`tpl-doctor ${inline ? 'inline' : ''} ${className}`}>
+        <Avatar />
+        <span className="tpl-doctor-text">
+          <b>{name}</b>
+          {inline ? <span> · {role}</span> : <span>{role}</span>}
+        </span>
       </span>
-    </span>
+    </Movable>
   );
 }
 
@@ -101,16 +169,19 @@ export const doctorRole = (brand) => brand.role || 'Your specialty';
 export const pad = (n) => String(n).padStart(2, '0');
 
 // Drawn across the whole carousel, so a line runs on from one slide into the next: an SVG as
-// wide as every slide side by side, shifted to this slide's stretch of it.
-export function Across({ height = 675, top = 0, className = '', children }) {
+// wide as every slide side by side, shifted to this slide's stretch of it. `el` makes it a
+// movable line or shape; `children(width, color)` gets its override colour (null = its own).
+export function Across({ height = 675, top = 0, className = '', el, kind = 'line', children }) {
   const { index, count } = useTemplate();
+  const color = useElementColor(el);
   const width = TEMPLATE_WIDTH * count;
-  return (
+  const svg = (
     <svg className={`tpl-across ${className}`} width={width} height={height} viewBox={`0 0 ${width} ${height}`}
       style={{ left: -index * TEMPLATE_WIDTH, top }} aria-hidden="true" focusable="false">
-      {children(width)}
+      {children(width, color)}
     </svg>
   );
+  return el ? <Movable id={el} kind={kind}>{svg}</Movable> : svg;
 }
 
 // --- Line icons (24px grid), picked by position so cards in a row differ ----------------------
@@ -134,13 +205,15 @@ const ICON_PATHS = {
   quote: 'M7 7h4v4c0 3-1.5 5-4 6M15 7h4v4c0 3-1.5 5-4 6',
 };
 
-export function Icon({ name, size = 16, className = '', strokeWidth = 1.9 }) {
-  return (
+// `el` makes the icon a movable shape (its colour is its stroke).
+export function Icon({ name, size = 16, className = '', strokeWidth = 1.9, el }) {
+  const svg = (
     <svg className={`tpl-icon ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <path d={ICON_PATHS[name] || ICON_PATHS.check} />
     </svg>
   );
+  return el ? <Movable id={el} kind="shape">{svg}</Movable> : svg;
 }
 
 export const cycleIcon = (names, i) => names[i % names.length];

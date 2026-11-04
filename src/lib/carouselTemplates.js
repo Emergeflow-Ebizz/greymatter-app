@@ -169,6 +169,19 @@ export const TEMPLATES = {
       },
     ],
   },
+  circles: {
+    name: 'Calm Circles',
+    tone: 'light',
+    base: ['#F0F1F0'],
+    fonts: { heading: 'Anton', body: 'Montserrat' },
+    images: [null, null, null, null],
+    sample: [
+      { kicker: 'STRESS AND YOUR HEALTH', title: 'Transform chaos into calm' },
+      { title: 'Mindful breathing', body: 'Take a deep breath and let it all go. Mindful breathing is a powerful tool to center yourself in the present moment.' },
+      { title: 'Grounding in the present', body: 'Find peace in the here and now. Ground yourself by focusing on your breath and the world around you.' },
+      { title: 'Mindful awareness', body: 'Notice your thoughts and feelings. Awareness helps you respond rather than react.' },
+    ],
+  },
 };
 
 export const TEMPLATE_KEYS = Object.keys(TEMPLATES);

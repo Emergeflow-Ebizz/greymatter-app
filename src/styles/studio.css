@@ -17,7 +17,7 @@
 .save-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font: 600 11.5px var(--body); }
 .save-pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .save-pill.saved { background: var(--green-50); color: var(--green-ink); }
-.save-pill.dirty { background: var(--warn-bg); color: var(--warn-ink); }
+.save-pill.error { background: var(--error-bg); color: var(--error-ink); }
 .save-pill.saving { background: var(--blue-50); color: var(--primary); }
 
 .studio-grid { display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
@@ -135,7 +135,8 @@
 
 .hue-row { display: flex; gap: 12px; align-items: center; }
 .hue-wheel { flex: none; width: 64px; height: 64px; border-radius: 50%; cursor: crosshair; position: relative;
-  background: conic-gradient(from 90deg, red, yellow, lime, cyan, blue, magenta, red); }
+  /* The exact colours a click gives (hslToHex's 70% saturation, 45% lightness). */
+  background: conic-gradient(from 90deg, hsl(0 70% 45%), hsl(60 70% 45%), hsl(120 70% 45%), hsl(180 70% 45%), hsl(240 70% 45%), hsl(300 70% 45%), hsl(360 70% 45%)); }
 .hue-wheel::after { content: attr(data-hue); position: absolute; inset: 14px; border-radius: 50%; background: var(--white);
   display: flex; align-items: center; justify-content: center; font: 700 10px var(--body); color: var(--ink-2); }
 .hue-preview { height: 26px; border-radius: 7px; border: 1px solid var(--line); }
@@ -280,3 +281,20 @@
 .preview-head { display: flex; align-items: center; justify-content: flex-end; margin-bottom: 8px; }
 .slide-open { display: block; cursor: zoom-in; min-width: 0; outline: none; }
 .slide-open:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+/* Design elements on the plain canvas (ElementEditor): selectable, with the flow line clickable. */
+.slide-canvas.elements-on .tpl-el { cursor: grab; }
+.slide-canvas.elements-on .tpl-el:not(.sel):hover { outline: 1px dashed rgba(61, 139, 255, .7); outline-offset: 2px; }
+.slide-canvas.elements-on .slide-flow.tpl-el * { pointer-events: visiblePainted; cursor: grab; }
+.hidden-elements { margin-top: 10px; }
+.hidden-element { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--divider); font: 500 12.5px var(--body); color: var(--ink-2); }
+
+/* The caption's search keywords: chips to remove, suggestions to add. */
+.kw-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.kw-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 4px 0 10px; border: 1px solid var(--blue-200); border-radius: 999px; background: var(--blue-50); font: 600 11.5px var(--body); color: var(--ink-2); }
+.kw-chip button { width: 18px; height: 18px; border: 0; border-radius: 50%; background: none; font: 600 13px/1 var(--body); color: var(--muted); cursor: pointer; }
+.kw-chip button:hover { background: var(--white); color: var(--ink-2); }
+.kw-suggest { height: 26px; padding: 0 10px; border: 1px dashed var(--line-input); border-radius: 999px; background: var(--white); font: 600 11.5px var(--body); color: var(--muted); cursor: pointer; }
+.kw-suggest:hover { border-color: var(--primary); color: var(--primary); }
+.kw-error { color: var(--danger); }
+.kw-rewrite { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--blue-200); border-radius: 10px; background: var(--blue-50); }

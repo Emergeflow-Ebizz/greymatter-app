@@ -14,7 +14,7 @@ export const CONTENT_TYPES = [
 export const CONTENT_TYPE_OUTPUT = {
   All: 'Everything: carousel, reel, video script, single post and caption. The carousel pictures run across its slides.',
   Carousel: 'A carousel whose background picture runs across the slides, plus a caption.',
-  'Reel content': 'A 30-second reel script, plus a caption.',
+  'Reel content': 'A reel script of up to 60 seconds, plus a caption.',
   'Video script': 'A video script as long as you choose below, plus a caption with hashtags.',
   Images: 'A set of 4 images.',
   'Single Post': 'One post: a picture with its words on it, plus a caption.',
@@ -33,7 +33,7 @@ export const projectTypesLabel = (p) => contentTypesLabel(p?.content_types?.leng
 export function contentTypesOutput(types) {
   if (!types?.length) return 'Choose at least one type of content.';
   if (types.length === 1) return CONTENT_TYPE_OUTPUT[types[0]];
-  const parts = { Carousel: 'a carousel', 'Reel content': 'a 30-second reel script', 'Video script': 'a video script of the length you choose', Images: 'a set of 4 images', 'Single Post': 'a single post' };
+  const parts = { Carousel: 'a carousel', 'Reel content': 'a reel script of up to 60 seconds', 'Video script': 'a video script of the length you choose', Images: 'a set of 4 images', 'Single Post': 'a single post' };
   const made = types.map((t) => parts[t]);
   const withCaption = types.some((t) => t !== 'Images') ? ', plus one caption for them all' : '';
   return `${made.slice(0, -1).join(', ')} and ${made[made.length - 1]}${withCaption}.`.replace(/^./, (c) => c.toUpperCase());
@@ -42,6 +42,13 @@ export function contentTypesOutput(types) {
 // The video script's length: the create page's slider, in seconds. Mirrors the backend's
 // MIN/MAX/DEFAULT_VIDEO_SECONDS (app/services/providers/common.py).
 export const VIDEO_SECONDS = { min: 30, max: 300, step: 15, default: 90 };
+
+// A carousel's slides: the create page's slider. The closing contact slide is added on top
+// and isn't counted. Mirrors the backend's MIN/MAX/DEFAULT_CAROUSEL_SLIDES.
+export const CAROUSEL_SLIDES = { min: 2, max: 10, default: 4 };
+
+// Whether these content types make a carousel (Carousel, or All).
+export const makesCarousel = (types) => types.includes('Carousel') || types.includes('All');
 
 // Whether these content types make a video script (Video script, or All).
 export const makesVideoScript = (types) => types.includes('Video script') || types.includes('All');
@@ -54,8 +61,8 @@ export function durationLabel(seconds) {
   return `${minutes} min${rest ? ` ${rest} s` : ''}`;
 }
 
-// The languages content is made in: English by default, Hindi and Marathi on Pro (Sarvam
-// translates the English copy). Mirrors the backend's Language enum.
+// The languages content is made in: English by default, Hindi and Marathi on Pro (written
+// natively in that language). Mirrors the backend's Language enum.
 export const LANGUAGES = [
   { value: 'English', label: 'English' },
   { value: 'Hindi', label: 'हिन्दी' },
@@ -65,10 +72,62 @@ export const LANGUAGES = [
 export const AUDIENCES = ['Patients (general)', 'Hypertensive patients', 'Elderly patients', 'Caregivers', 'Young adults'];
 export const TONES = ['Educational', 'Awareness', 'Clinical and precise', 'Conversational', 'Myth-busting'];
 export const SPECIALIZATIONS = [
-  'Cardiology', 'General medicine', 'Paediatrics', 'Dermatology', 'Gynaecology',
-  'Orthopaedics', 'Endocrinology', 'Psychiatry', 'ENT', 'Ophthalmology',
+  'Cardiology', 'General medicine', 'Paediatrics', 'Dermatology', 'Obstetrics & Gynaecology (OB-GYN)',
+  'Orthopaedics', 'Endocrinology', 'Diabetology', 'Psychiatry', 'ENT', 'Ophthalmology', 'Physiotherapy',
+  'Dentistry', 'Ayurveda',
 ];
-export const PROJECT_STATUSES = ['Draft', 'Generating', 'In Review', 'Approved', 'Exported'];
+// What the doctor is called on slides ("Cardiologist", not "Cardiology").
+const SPECIALIST_TITLES = {
+  'cardiology': 'Cardiologist',
+  'general medicine': 'General Physician',
+  'general practice': 'General Practitioner',
+  'paediatrics': 'Paediatrician',
+  'pediatrics': 'Pediatrician',
+  'dermatology': 'Dermatologist',
+  'obstetrics & gynaecology (ob-gyn)': 'Obstetrician & Gynaecologist',
+  'obstetrics & gynaecology': 'Obstetrician & Gynaecologist',
+  'ob-gyn': 'Obstetrician & Gynaecologist',
+  'gynaecology': 'Gynaecologist',
+  'orthopaedics': 'Orthopaedic Surgeon',
+  'orthopedics': 'Orthopedic Surgeon',
+  'endocrinology': 'Endocrinologist',
+  'diabetology': 'Diabetologist',
+  'psychiatry': 'Psychiatrist',
+  'ent': 'ENT Specialist',
+  'ophthalmology': 'Ophthalmologist',
+  'physiotherapy': 'Physiotherapist',
+  'dentistry': 'Dentist',
+  'ayurveda': 'Ayurvedic Physician',
+  'homeopathy': 'Homeopathic Physician',
+  'nutrition': 'Nutritionist',
+  'general surgery': 'General Surgeon',
+};
+
+export function specialistTitle(specialization) {
+  const value = (specialization || '').trim();
+  if (!value) return '';
+  const known = SPECIALIST_TITLES[value.toLowerCase()];
+  if (known) return known;
+  // Anything else typed in: "Neurology" -> "Neurologist".
+  if (/ology$/i.test(value)) return value.replace(/ology$/i, 'ologist');
+  return value;
+}
+
+// Where a project still being made was left: the create page's step, or its content not yet
+// generated. Null once the content is made (the status says the rest).
+export function leftAt(project) {
+  if (project.draft_step === 'ideas') return 'Ideas';
+  if (project.draft_step) return 'Details';
+  return project.status === 'Draft' ? 'Generate' : null;
+}
+
+// Where a project opens: a draft still on the create page goes back there.
+export const projectPath = (project) => (project.draft_step ? `/create?draft=${project.id}` : `/projects/${project.id}`);
+
+// "FREE plan", or "Beta" while plans are off for beta testing.
+export const planLabel = (user) => (user?.beta ? 'Beta' : `${user?.plan_tier} plan`);
+
+export const PROJECT_STATUSES = ['Draft', 'Generating', 'In Review', 'Awaiting Approval', 'Approved', 'Exported'];
 
 export const contentTypeLabel = (value) =>
   CONTENT_TYPES.find((t) => t.value === value)?.label || value;
@@ -162,4 +221,3 @@ export function daySubtitle(day) {
 
 const slug = (status) => status.toLowerCase().replace(/\s+/g, '-');
 export const statusClass = (status) => `pill pill-${slug(status)}`;
-export const statusInk = (status) => `ink-${slug(status)}`;

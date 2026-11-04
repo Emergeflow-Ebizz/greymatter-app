@@ -35,7 +35,10 @@ beforeEach(() => {
 });
 
 it('picking a trend plans its seven days and opens the weekly plan', async () => {
-  trendingApi.list.mockResolvedValue([{ id: 7, topic: 'Heart attacks in under-40s', genre: 'The Hindu', growth: 'Oct 6', description: 'A review.' }]);
+  trendingApi.list.mockResolvedValue([
+    { id: 7, topic: 'Heart attacks in under-40s', genre: 'The Hindu', growth: 'Oct 6', description: 'A review.', rank: 0, hot: true, selected: false },
+    { id: 8, topic: 'Salt and blood pressure', genre: 'NDTV', growth: null, description: null, rank: 1, hot: false, selected: true },
+  ]);
   weeklyPlanApi.addTrending.mockResolvedValue({
     plan: thisWeek, next_week: nextWeek, already_planned: false, day_id: 13,
     planned: [
@@ -58,7 +61,21 @@ it('picking a trend plans its seven days and opens the weekly plan', async () =>
   fireEvent.click(screen.getAllByRole('button', { name: 'Trending topics' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Trending topics' });
   expect(within(dialog).getByText(/plan the next 7 open days around it/)).toBeInTheDocument();
-  fireEvent.click(await within(dialog).findByText('Heart attacks in under-40s'));
+  const row = (await within(dialog).findByText('Heart attacks in under-40s')).closest('button');
+  // The hottest topic is tagged, and one already in the plan shows as added.
+  expect(within(row).getByText('Hot')).toBeInTheDocument();
+  expect(within(dialog).getByText('Added to plan')).toBeInTheDocument();
+  const use = within(dialog).getByRole('button', { name: 'Use this topic' });
+  expect(use).toBeDisabled();
+
+  // Clicking a row only selects it; the footer button plans it.
+  fireEvent.click(row);
+  expect(row).toHaveClass('on');
+  expect(row).toHaveAttribute('aria-pressed', 'true');
+  expect(weeklyPlanApi.addTrending).not.toHaveBeenCalled();
+  fireEvent.click(use);
+  // The usual loader shows while the series is written and planned.
+  expect(await screen.findByText('Planning your week…')).toBeInTheDocument();
 
   await waitFor(() => expect(weeklyPlanApi.addTrending).toHaveBeenCalledWith(7));
   expect(await screen.findByText('weekly plan page')).toBeInTheDocument();
@@ -66,7 +83,7 @@ it('picking a trend plans its seven days and opens the weekly plan', async () =>
   expect(localStorage.getItem('ms_week_swaps_1')).toBeNull(); // the server's order wins
 });
 
-it('the weekly plan marks series days and shows where the series continues next week', async () => {
+it('the weekly plan continues into next week with the same cards after a divider', async () => {
   render(
     <MemoryRouter initialEntries={['/weekly-plan']}>
       <ToastProvider><Routes><Route path="/weekly-plan" element={<WeeklyPlan />} /></Routes></ToastProvider>
@@ -74,9 +91,20 @@ it('the weekly plan marks series days and shows where the series continues next 
   );
   expect(await screen.findByText('Series · Angle 4')).toBeInTheDocument();
   expect(screen.queryByText('Series · Mon idea')).not.toBeInTheDocument();
-  expect(screen.getByText(/Next week ·/)).toBeInTheDocument();
-  expect(screen.getByText('Next 2')).toBeInTheDocument();
-  expect(screen.getByText(/The rest of next week is planned from the news when it starts/)).toBeInTheDocument();
+  const divider = screen.getByRole('separator', { name: 'Next week' });
+  expect(divider).toHaveTextContent(/Next week · 12.18 October/);
+  // Next week's days are ordinary day cards, after the divider.
+  const next = screen.getByText('Next 2').closest('section');
+  expect(next).toHaveClass('day-card');
+  expect(within(next).getByText('Series · Angle n2')).toBeInTheDocument();
+  expect(divider.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: 'Accept idea' })).toHaveLength(9);
+
+  // Acting on a next-week day updates next week, not this week.
+  weeklyPlanApi.regenerate.mockResolvedValue({ ...nextWeek, days: nextWeek.days.map((d) => (d.id === 22 ? { ...d, topic: 'Fresh 2' } : d)) });
+  fireEvent.click(within(next).getByRole('button', { name: 'Regenerate' }));
+  expect(await screen.findByText('Fresh 2')).toBeInTheDocument();
+  expect(screen.getByText('Mon idea')).toBeInTheDocument();
 });
 
 it('without a series next week, there is no next-week section', async () => {
@@ -87,5 +115,5 @@ it('without a series next week, there is no next-week section', async () => {
     </MemoryRouter>,
   );
   await screen.findByText('Mon idea');
-  expect(screen.queryByText(/Next week ·/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('separator', { name: 'Next week' })).not.toBeInTheDocument();
 });

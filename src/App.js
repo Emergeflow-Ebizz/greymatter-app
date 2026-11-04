@@ -13,6 +13,7 @@ import Loader from './components/Loader';
 import Settings from './components/Settings';
 import SettingsSection from './components/SettingsSection';
 import TemplateGallery from './components/templates/TemplateGallery';
+import ReviewApproval from './components/ReviewApproval';
 import './styles/global.css';
 
 function Protected({ children }) {
@@ -45,6 +46,8 @@ function App() {
             <Route path="/projects/:id/studio" element={<Protected><ContentStudio /></Protected>} />
             <Route path="/settings" element={<Protected><Settings /></Protected>} />
             <Route path="/settings/:section" element={<Protected><SettingsSection /></Protected>} />
+            {/* Public: the doctor's approval link from email. No sign-in, no app chrome. */}
+            <Route path="/review/:token" element={<ReviewApproval />} />
             {/* Development only: every carousel template with its sample content. */}
             {process.env.NODE_ENV === 'development' && <Route path="/dev/templates" element={<TemplateGallery />} />}
             <Route path="*" element={<Navigate to="/home" replace />} />

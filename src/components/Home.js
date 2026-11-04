@@ -7,8 +7,8 @@ import { useToast } from '../context/ToastContext';
 import { projectsApi, weeklyPlanApi } from '../api';
 import { errorMessage } from '../api/client';
 import {
-  DAY_NAMES, DAY_SHORT, applySwaps, dayStatus, daySubtitle, dayTitle, greeting, projectTypesLabel, relativeTime,
-  statusClass, statusInk, todayIndex,
+  DAY_NAMES, applySwaps, dayStatus, daySubtitle, dayTitle, greeting, planLabel, projectTypesLabel, relativeTime,
+  projectPath, statusClass, todayIndex,
 } from '../lib/format';
 import { ChevronRightIcon } from './Icons';
 import Loader from './Loader';
@@ -34,7 +34,6 @@ export default function Home() {
   const today = todayIndex();
   const days = plan ? applySwaps(plan) : [];
   const todayDay = days.find((d) => d.day_index === today);
-  const thisWeek = days.filter((d) => d.day_index >= today).slice(0, 3);
   const pending = projects.filter((p) => p.status === 'In Review');
   // Next day in the plan still waiting on a decision, as on mobile.
   const suggestion = days.find((d) => d.status === 'Suggested' && d.id !== todayDay?.id);
@@ -78,7 +77,7 @@ export default function Home() {
         <div className="hero-name">{user?.name}</div>
         <div className="hero-chips">
           {user?.specialization && <span className="hero-chip">{user.specialization}</span>}
-          <span className="hero-chip">{user?.plan_tier} plan</span>
+          <span className="hero-chip">{planLabel(user)}</span>
         </div>
       </section>
 
@@ -99,22 +98,6 @@ export default function Home() {
             </span>
           </div>
           <button className="btn btn-primary btn-block btn-md mt-14" onClick={createToday}>Create content</button>
-        </section>
-      )}
-
-      {thisWeek.length > 0 && (
-        <section className="card card-shadow">
-          <div className="card-head" style={{ marginBottom: 12 }}>
-            <h3 className="card-title">This week</h3>
-            <button className="link-btn" onClick={() => navigate('/weekly-plan')}>View weekly plan</button>
-          </div>
-          {thisWeek.map((d) => (
-            <button key={d.id} className="week-row" onClick={() => navigate('/weekly-plan')}>
-              <span className="week-day">{DAY_SHORT[d.day_index]}</span>
-              <span className="week-topic">{dayTitle(d)}</span>
-              <span className={`week-status ${statusInk(dayStatus(d))}`}>{dayStatus(d)}</span>
-            </button>
-          ))}
         </section>
       )}
 
@@ -156,7 +139,7 @@ export default function Home() {
         ) : (
           <div className="mt-12">
             {pending.map((p) => (
-              <button key={p.id} className="tile" onClick={() => navigate(`/projects/${p.id}`)}>
+              <button key={p.id} className="tile" onClick={() => navigate(projectPath(p))}>
                 <div>
                   <div className="row-title">{p.name}</div>
                   <div className="row-sub">
@@ -177,7 +160,7 @@ export default function Home() {
             <button className="link-btn" onClick={() => navigate('/projects')}>All</button>
           </div>
           {projects.slice(0, 3).map((p) => (
-            <button key={p.id} className="line-row" onClick={() => navigate(`/projects/${p.id}`)}>
+            <button key={p.id} className="line-row" onClick={() => navigate(projectPath(p))}>
               <div>
                 <div className="row-title">{p.name}</div>
                 <div className="row-sub">{projectTypesLabel(p)} · {relativeTime(p.updated_at)}</div>

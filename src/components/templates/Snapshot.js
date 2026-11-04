@@ -1,4 +1,4 @@
-import { Across, Avatar, Icon, Logo, Pic, T, cycleIcon, doctorName, doctorRole, pad, useTemplate } from './parts';
+import { Across, Avatar, Icon, Logo, Movable, Pic, T, cycleIcon, doctorName, doctorRole, pad, useTemplate } from './parts';
 
 // Lab Snapshot: deep navy grid, lime highlights, a progress bar on top and one lime line
 // climbing through the whole carousel.
@@ -15,26 +15,26 @@ function Chrome() {
   const { index, count, brand } = useTemplate();
   return (
     <>
-      <Across className="s-line">
-        {(w) => (
+      <Across className="s-line" el="climb">
+        {(w, color) => (
           <>
-            <path d={climb(w)} fill="none" stroke="#C8F031" strokeWidth="2.6" />
+            <path d={climb(w)} fill="none" stroke={color || '#C8F031'} strokeWidth="2.6" />
             {Array.from({ length: Math.floor(w / 540) }, (_, k) => {
               const x = (k + 1) * 540;
-              return <circle key={k} cx={x} cy={560 - (x / w) * 430} r="5" fill="#C8F031" />;
+              return <circle key={k} cx={x} cy={560 - (x / w) * 430} r="5" fill={color || '#C8F031'} />;
             })}
           </>
         )}
       </Across>
-      <div className="s-progress"><i style={{ width: `${((index + 1) / count) * 100}%` }} /></div>
+      <Movable id="progress" kind="shape"><div className="s-progress"><i style={{ width: `${((index + 1) / count) * 100}%` }} /></div></Movable>
       <div className="s-top">
         <Logo className="s-logo" text="+ LOGO" />
-        <span className="s-page">{pad(index + 1)} / {pad(count)}</span>
+        <Movable id="page" kind="text"><span className="s-page">{pad(index + 1)} / {pad(count)}</span></Movable>
       </div>
-      <div className="s-doctor">
+      <Movable id="doctor" kind="block"><div className="s-doctor">
         <span><b>{doctorName(brand)}</b><span>{doctorRole(brand)}</span></span>
         <Avatar />
-      </div>
+      </div></Movable>
     </>
   );
 }
@@ -47,7 +47,7 @@ function Cover() {
       <div className="s-cover-row">
         <div className="s-cover-text">
           <T path="body" as="p" className="s-body" />
-          <span className="s-cta"><T path="cta" /> <span aria-hidden="true">⟶</span></span>
+          <Movable id="cta-pill" kind="block"><span className="s-cta"><T path="cta" /> <span aria-hidden="true">⟶</span></span></Movable>
         </div>
         <div className="s-pic-ring"><Pic className="s-pic-circle" /></div>
       </div>
@@ -73,7 +73,7 @@ function Timeline() {
       <div className="s-facts">
         {(fields.items || []).slice(0, 3).map((_, i) => (
           <div key={i} className="s-fact">
-            <span className="s-fact-icon"><Icon name={cycleIcon(['calendar', 'drop', 'chart'], i)} size={12} /></span>
+            <Movable id={`fact-icon-${i}`} kind="shape"><span className="s-fact-icon"><Icon name={cycleIcon(['calendar', 'drop', 'chart'], i)} size={12} /></span></Movable>
             <T path={['items', i, 'title']} className="s-fact-title" />
             <T path={['items', i, 'text']} className="s-fact-text" />
           </div>
@@ -90,9 +90,9 @@ function Scale() {
     <>
       <T path="title" as="h2" className="s-title" />
       <T path="body" as="p" className="s-body s-body-wide" />
-      <div className="s-scale">
+      <Movable id="scale" kind="shape"><div className="s-scale">
         {items.map((_, i) => <i key={i} style={{ background: BANDS[i] }} />)}
-      </div>
+      </div></Movable>
       <div className="s-marks">
         {items.slice(0, -1).map((_, i) => <T key={i} path={['items', i, 'value']} className="s-mark" />)}
       </div>
@@ -105,7 +105,7 @@ function Scale() {
           </div>
         ))}
       </div>
-      <div className="s-info"><Icon name="info" size={13} /><T path="note" /></div>
+      <Movable id="info" kind="block"><div className="s-info"><Icon name="info" size={13} /><T path="note" /></div></Movable>
     </>
   );
 }
@@ -115,7 +115,7 @@ function Takeaway() {
   return (
     <>
       <T path="title" as="h2" className="s-title" />
-      <div className="s-quote"><Icon name="chart" size={18} /><T path="quote" as="p" /></div>
+      <div className="s-quote"><Icon el="quote-icon" name="chart" size={18} /><T path="quote" as="p" /></div>
       <div className="s-checks">
         {(fields.items || []).slice(0, 3).map((_, i) => <div key={i} className="s-check"><Icon name="check" size={13} /><T path={['items', i, 'text']} /></div>)}
       </div>

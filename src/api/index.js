@@ -1,6 +1,21 @@
-import client from './client';
+import axios from 'axios';
+import client, { API_BASE_URL } from './client';
 
 const data = (promise) => promise.then((res) => res.data);
+
+// The week's plan and trending topics are built once, by the first request; the others are
+// told 503 "still being prepared" after a short wait. Ask again a few times before giving up.
+const BUSY_RETRIES = 8;
+const BUSY_PAUSE_MS = 3000;
+async function whileBusy(request, retries = BUSY_RETRIES) {
+  try {
+    return await request();
+  } catch (err) {
+    if (err?.response?.status !== 503 || retries <= 0) throw err;
+    await new Promise((resolve) => setTimeout(resolve, BUSY_PAUSE_MS));
+    return whileBusy(request, retries - 1);
+  }
+}
 
 export const authApi = {
   login: (email, password) =>
@@ -50,7 +65,7 @@ export const plansApi = {
 };
 
 export const weeklyPlanApi = {
-  get: () => data(client.get('/weekly-plan')),
+  get: () => whileBusy(() => data(client.get('/weekly-plan'))),
   accept: (dayId) => data(client.post(`/weekly-plan/days/${dayId}/accept`)),
   regenerate: (dayId) => data(client.post(`/weekly-plan/days/${dayId}/regenerate`)),
   // A 7-day series on the trend from the next open day (2 credits)
@@ -65,6 +80,9 @@ export const projectsApi = {
     data(client.get('/projects', { params: status ? { status_filter: status } : {} })),
   get: (id) => data(client.get(`/projects/${id}`)),
   create: (payload) => data(client.post('/projects', payload)),
+  // The create page, saved as the doctor goes: {step, topic, content_types, language,
+  // audience, tone, state} -> the Draft project holding it (draft_state).
+  saveDraft: (id, draft) => data(id ? client.put(`/projects/drafts/${id}`, draft) : client.post('/projects/drafts', draft)),
   // The create page's five ideas ({title, hook, plan}) for its choices, before any project
   // exists. Refine adds `details` and the titles already shown as `previous`.
   ideas: (choices) => data(client.post('/projects/ideas', choices)),
@@ -75,8 +93,6 @@ export const projectsApi = {
   updateAsset: (id, key, content) => data(client.patch(`/projects/${id}/assets/${key}`, { content })),
   approveStrategy: (id) => data(client.post(`/projects/${id}/strategy/approve`)),
   regenerateAsset: (id, key) => data(client.post(`/projects/${id}/assets/${key}/regenerate`)),
-  // Every asset in one go (the project page's All tab).
-  regenerateAll: (id) => data(client.post(`/projects/${id}/regenerate`)),
   // Carousel background: 'image' = fresh AI backgrounds (credits), 'gradient' = the brand gradient (free),
   // 'restore' = back to the pictures the slides had before the gradient (free).
   setCarouselBackground: (id, mode) => data(client.post(`/projects/${id}/carousel/background`, { mode })),
@@ -93,12 +109,14 @@ export const studioApi = {
   regeneratePicture: (projectId, language, slides, slideIndex) =>
     data(client.post(`/studio/projects/${projectId}/pictures/regenerate`, { language, slides, slide_index: slideIndex })),
   workspace: (projectId) => data(client.get(`/studio/projects/${projectId}`)),
-  // "Save to project": {language, slides, caption, hashtags, design, template_id} -> workspace.
+  // Auto-save: {language, slides, caption, hashtags, design, template_id} -> workspace.
   save: (projectId, body) => data(client.put(`/studio/projects/${projectId}`, body)),
-  // Translate the original into `language` (PRO, credits) -> workspace.
+  // Generate the carousel natively in `language` (PRO, credits) -> workspace.
   createVariant: (projectId, language) => data(client.post(`/studio/projects/${projectId}/variants`, { language })),
-  regenerateCaption: (projectId, language) =>
-    data(client.post(`/studio/projects/${projectId}/caption/regenerate`, { language })),
+  // A new caption (credits) -> workspace. `keywords`: the doctor's English search keywords to
+  // write it around; left out, the ones from their profile.
+  regenerateCaption: (projectId, language, keywords) =>
+    data(client.post(`/studio/projects/${projectId}/caption/regenerate`, { language, keywords })),
   // Background photo library (PNG/JPEG/WEBP, 5MB) -> workspace. Slides use one by id on save.
   uploadBackground: (projectId, file) => postFile(`/studio/projects/${projectId}/background-images`, file),
   deleteBackground: (projectId, imageId) => data(client.delete(`/studio/projects/${projectId}/background-images/${imageId}`)),
@@ -112,7 +130,7 @@ export const templatesApi = {
 };
 
 export const trendingApi = {
-  list: () => data(client.get('/trending')),
+  list: () => whileBusy(() => data(client.get('/trending'))),
 };
 
 export const notificationsApi = {
@@ -125,4 +143,20 @@ export const notificationsApi = {
 export const settingsApi = {
   get: () => data(client.get('/settings')),
   update: (fields) => data(client.patch('/settings', fields)),
+};
+
+// Doctor approval by email. `send` (signed in) emails one link for several In Review projects:
+// {project_ids, email?, message?} -> {id, project_ids, sent_to, expires_at}.
+// `review` is the public page behind that link: a plain axios call with no sign-in header and
+// none of the client's refresh / sign-out handling (the reviewer isn't signed in).
+const reviewUrl = (token) => `${API_BASE_URL}/approvals/review/${encodeURIComponent(token)}`;
+export const approvalsApi = {
+  send: (projectIds, { email, message } = {}) =>
+    data(client.post('/approvals', { project_ids: projectIds, email: email || null, message: message || null })),
+  review: {
+    // -> {doctor, message, expires_at, items: [{project, workspace, decision, comment}]}; 404 unknown, 410 expired.
+    get: (token) => data(axios.get(reviewUrl(token))),
+    // decisions: [{project_id, approved, comment?}] -> the same shape as get.
+    decide: (token, decisions) => data(axios.post(reviewUrl(token), { decisions })),
+  },
 };

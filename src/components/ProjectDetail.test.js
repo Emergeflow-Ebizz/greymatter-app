@@ -1,15 +1,18 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '../context/ToastContext';
-import { projectsApi, studioApi } from '../api';
+import { approvalsApi, projectsApi, studioApi } from '../api';
 import ProjectDetail from './ProjectDetail';
 
 // Every API call is a mock: nothing is generated.
 jest.mock('../api', () => ({
-  projectsApi: { get: jest.fn(), setCarouselBackground: jest.fn(), regenerateAsset: jest.fn() },
+  projectsApi: {
+    get: jest.fn(), setCarouselBackground: jest.fn(), regenerateAsset: jest.fn(), approveStrategy: jest.fn(), review: jest.fn(), approve: jest.fn(),
+  },
   studioApi: { workspace: jest.fn(), access: jest.fn() },
+  approvalsApi: { send: jest.fn() },
 }));
-jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { full_name: 'Dr Rao', plan_tier: 'PRO' } }) }));
+jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { full_name: 'Dr Rao', plan_tier: 'PRO', email: 'rao@clinic.in' } }) }));
 jest.mock('./Layout', () => ({ children }) => <div>{children}</div>);
 
 beforeAll(() => {
@@ -93,12 +96,18 @@ it('opens the carousel full screen from the button or a slide', async () => {
   await open({ slides: words });
   fireEvent.click(await screen.findByRole('button', { name: /Full screen/ }));
   const viewer = screen.getByRole('dialog', { name: 'Carousel, full screen' });
-  expect(viewer.querySelector('.carousel-fs-count')).toHaveTextContent('1 / 2');
+  expect(viewer.querySelector('.carousel-fs-count')).toHaveTextContent('1 / 3'); // two slides and the closing slide
   fireEvent.click(within(viewer).getByRole('button', { name: 'Close full screen' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Open slide 2 full screen' }));
-  expect(screen.getByRole('dialog', { name: 'Carousel, full screen' }).querySelector('.carousel-fs-count')).toHaveTextContent('2 / 2');
+  expect(screen.getByRole('dialog', { name: 'Carousel, full screen' }).querySelector('.carousel-fs-count')).toHaveTextContent('2 / 3');
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close full screen' }));
+
+  // The carousel ends on the closing slide: the doctor's contact card and call to action.
+  fireEvent.click(screen.getByRole('button', { name: 'Open the closing slide full screen' }));
+  expect(screen.getByRole('dialog', { name: 'Carousel, full screen' }).querySelector('.carousel-fs-count')).toHaveTextContent('3 / 3');
+  expect(screen.getAllByText('Book your consultation today').length).toBeGreaterThan(0);
 });
 
 describe('a carousel made in a designed template', () => {
@@ -174,6 +183,7 @@ describe('a video script', () => {
     ]));
     fireEvent.click(screen.getByRole('button', { name: 'Add a caption · 4 credits' }));
     await waitFor(() => expect(projectsApi.regenerateAsset).toHaveBeenCalledWith(7, 'caption'));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Caption' }));
     expect(await screen.findByText('A new caption.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add a caption · 4 credits' })).not.toBeInTheDocument();
   });
@@ -186,5 +196,68 @@ describe('a video script', () => {
     expect(screen.getByRole('tab', { name: 'Video script' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Caption' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Add a caption/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('approval', () => {
+  const render7 = (p) => {
+    projectsApi.get.mockResolvedValue(p);
+    studioApi.workspace.mockResolvedValue(workspace);
+    render(
+      <MemoryRouter initialEntries={['/projects/7']}>
+        <ToastProvider><Routes><Route path="/projects/:id" element={<ProjectDetail />} /></Routes></ToastProvider>
+      </MemoryRouter>,
+    );
+  };
+
+  it('has no All tab or strategy step, and opens on the carousel', async () => {
+    const p = project({ slides: words });
+    render7({ ...p, assets: [{ id: 2, key: 'caption', status: 'ready', content: { caption: 'Cap', hashtags: [] } }, ...p.assets] });
+    const tabs = await screen.findAllByRole('tab');
+    expect(tabs.map((t) => t.textContent)).toEqual(['Carousel', 'Caption']);
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByText('Content strategy')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Regenerate all content/ })).not.toBeInTheDocument();
+  });
+
+  it('sends In Review content to the doctor by email', async () => {
+    render7(project({ slides: words }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send to doctor for approval' }));
+    // The in-app approval waits behind "Skip, I'm the doctor".
+    expect(screen.queryByRole('button', { name: /Approve content|Approve \(confirm/ })).not.toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Send for approval' });
+    expect(within(dialog).getByText('rao@clinic.in')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/Message/), { target: { value: 'Check slide 2' } });
+    approvalsApi.send.mockResolvedValue({ id: 1, project_ids: [7], sent_to: 'rao@clinic.in', expires_at: '2026-11-16T00:00:00Z' });
+    projectsApi.get.mockResolvedValue({
+      ...project({ slides: words }), status: 'Awaiting Approval', approval_sent_to: 'rao@clinic.in', approval_requested_at: '2026-11-02T10:00:00Z',
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
+    await waitFor(() => expect(approvalsApi.send).toHaveBeenCalledWith([7], { email: '', message: 'Check slide 2' }));
+    expect(await screen.findByText(/Sent to rao@clinic.in for approval on 2 Nov 2026/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resend' })).toBeInTheDocument();
+  });
+
+  it("can skip the email: I'm the doctor", async () => {
+    render7(project({ slides: words }));
+    fireEvent.click(await screen.findByRole('button', { name: "Skip, I'm the doctor" }));
+    expect(screen.getByText('I have reviewed this content for clinical accuracy')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve (confirm review first)' })).toBeDisabled();
+  });
+
+  it('shows the doctor\'s change request, and a sent-to fallback while awaiting approval', async () => {
+    render7({ ...project({ slides: words }), status: 'Awaiting Approval', approval_sent_to: null, approval_comment: 'Fix slide 2' });
+    expect(await screen.findByText('Doctor requested changes')).toBeInTheDocument();
+    expect(screen.getByText('Fix slide 2')).toBeInTheDocument();
+    expect(screen.getByText(/Sent to the doctor for approval/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve myself' }));
+    expect(screen.getByText('I have reviewed this content for clinical accuracy')).toBeInTheDocument();
+  });
+
+  it('a draft that was never generated offers just Generate content', async () => {
+    render7({ ...project({ slides: words }), status: 'Draft', strategy_approved: false, assets: [] });
+    projectsApi.approveStrategy.mockResolvedValue(project({ slides: words }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate content' }));
+    await waitFor(() => expect(projectsApi.approveStrategy).toHaveBeenCalledWith(7));
   });
 });

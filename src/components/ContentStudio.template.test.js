@@ -53,21 +53,28 @@ beforeEach(() => {
 });
 afterEach(() => window.confirm.mockRestore());
 
-it('edits a template slide in place and saves every field', async () => {
+// Edits save themselves about 1.5s after the last one.
+const AUTOSAVE = { timeout: 4000 };
+
+it('edits a template slide in place and auto-saves every field', async () => {
   await openStudio();
   // The template's own slides, fixed in number: no adding or deleting.
   expect(screen.queryByText('+ Add slide')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Delete slide' })).toBeDisabled();
   expect(screen.queryByLabelText('Typeface')).not.toBeInTheDocument();
+  // No manual save or discard: only a way back.
+  expect(screen.queryByRole('button', { name: 'Save to project' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+  expect(screen.getByText('All changes saved')).toBeInTheDocument();
 
+  studioApi.save.mockResolvedValue(workspace());
   const title = screen.getByRole('textbox', { name: 'Edit title' });
   title.textContent = 'Your numbers, made simple';
   fireEvent.blur(title);
-  expect(await screen.findByText('Unsaved changes')).toBeInTheDocument();
-
-  studioApi.save.mockResolvedValue(workspace());
-  fireEvent.click(screen.getByRole('button', { name: 'Save to project' }));
-  await waitFor(() => expect(studioApi.save).toHaveBeenCalled());
+  expect(await screen.findByText('Saving…')).toBeInTheDocument();
+  await waitFor(() => expect(studioApi.save).toHaveBeenCalledTimes(1), AUTOSAVE);
+  expect(mockNavigate).not.toHaveBeenCalled(); // stays in the studio
+  expect(await screen.findByText('All changes saved')).toBeInTheDocument();
   const body = studioApi.save.mock.calls[0][1];
   expect(body.slides[0].template.title).toBe('Your numbers, made simple');
   expect(body.slides[0].heading).toBe('Your numbers, made simple');
@@ -92,10 +99,66 @@ it("regenerates only the clicked slide's picture, after confirming its cost", as
   expect(document.querySelector('.carousel-cell .tpl-s2 .tpl-pic-img')).toHaveAttribute('src', '/p11.png');
 
   studioApi.save.mockResolvedValue(workspace());
-  fireEvent.click(screen.getByRole('button', { name: 'Save to project' }));
-  await waitFor(() => expect(studioApi.save).toHaveBeenCalled());
+  await waitFor(() => expect(studioApi.save).toHaveBeenCalled(), AUTOSAVE);
   expect(studioApi.save.mock.calls[0][1].slides.map((s) => s.template.image)).toEqual([{ image_id: 42 }, { image_id: 11 }, null, null]);
 });
+
+it('saves pending edits before going back to the project', async () => {
+  await openStudio();
+  studioApi.save.mockResolvedValue(workspace());
+  const title = screen.getByRole('textbox', { name: 'Edit title' });
+  title.textContent = 'Straight back';
+  fireEvent.blur(title);
+  fireEvent.click(screen.getByRole('button', { name: 'Back to project' }));
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/projects/7', expect.anything()));
+  expect(studioApi.save).toHaveBeenCalledTimes(1);
+  expect(studioApi.save.mock.calls[0][1].slides[0].template.title).toBe('Straight back');
+});
+
+it('a failed save says so and is retried', async () => {
+  await openStudio();
+  studioApi.save.mockRejectedValueOnce({ response: { data: { detail: 'Server busy' } } }).mockResolvedValue(workspace());
+  const title = screen.getByRole('textbox', { name: 'Edit title' });
+  title.textContent = 'Try again';
+  fireEvent.blur(title);
+  expect(await screen.findByText('Save failed, retrying', {}, AUTOSAVE)).toBeInTheDocument();
+  await waitFor(() => expect(studioApi.save).toHaveBeenCalledTimes(2), { timeout: 8000 });
+  expect(await screen.findByText('All changes saved')).toBeInTheDocument();
+}, 15000);
+
+it('ends on the closing slide, which can be turned off and given its own call to action', async () => {
+  await openStudio();
+  expect(screen.getAllByLabelText('Closing slide').length).toBeGreaterThan(0);
+  expect(screen.getAllByText('Book your consultation today').length).toBeGreaterThan(0);
+
+  studioApi.save.mockResolvedValue(workspace());
+  fireEvent.change(screen.getByLabelText('Call to action'), { target: { value: 'Call us to book' } });
+  await waitFor(() => expect(studioApi.save).toHaveBeenCalledTimes(1), AUTOSAVE);
+  expect(studioApi.save.mock.calls[0][1].design.closing_cta).toBe('Call us to book');
+
+  fireEvent.click(screen.getByRole('switch', { name: 'Show the closing slide' }));
+  expect(screen.queryByLabelText('Closing slide')).not.toBeInTheDocument();
+  await waitFor(() => expect(studioApi.save).toHaveBeenCalledTimes(2), AUTOSAVE);
+  expect(studioApi.save.mock.calls[1][1].design.closing_slide).toBe(false);
+});
+
+it('selects a design element, hides it, and brings it back from the hidden list', async () => {
+  await openStudio();
+  studioApi.save.mockResolvedValue(workspace());
+  const tag = document.querySelector('.carousel-cell .tpl-s1 [data-el="tag"]');
+  fireEvent.pointerDown(tag);
+  const toolbar = screen.getByRole('toolbar', { name: 'Slide tag element' });
+  fireEvent.click(within(toolbar).getByRole('button', { name: 'Larger' }));
+  fireEvent.click(within(toolbar).getByRole('button', { name: 'Hide' }));
+  expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
+  expect(screen.getByText('Hidden elements')).toBeInTheDocument();
+
+  await waitFor(() => expect(studioApi.save).toHaveBeenCalledTimes(1), AUTOSAVE);
+  expect(studioApi.save.mock.calls[0][1].slides[0].elements.tag).toEqual({ dx: 0, dy: 0, scale: 1.1, hidden: true, color: null, text: null });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+  expect(screen.queryByText('Hidden elements')).not.toBeInTheDocument();
+}, 15000);
 
 it('can remove a picture, leaving the placeholder art', async () => {
   await openStudio();

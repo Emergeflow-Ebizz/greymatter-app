@@ -7,6 +7,8 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { toCanvas } from 'html-to-image';
 import TemplateSlide from '../components/templates/TemplateSlide';
+import ClosingSlide, { closingFonts, closingLook } from '../components/ClosingSlide';
+import { closingBackground } from './closingBackground';
 import { TEMPLATE_HEIGHT, TEMPLATE_WIDTH, templateFonts } from './carouselTemplates';
 import { fontCssHref, loadFontCss } from './studioFonts';
 
@@ -46,8 +48,8 @@ async function inlineFont(family) {
   return inlined.reduce((text, [u, data]) => text.split(u).join(data), kept);
 }
 
-async function embeddedFonts(layout) {
-  const css = await Promise.all(templateFonts(layout).map((family) => {
+async function embeddedFonts(families) {
+  const css = await Promise.all([...new Set(families)].map((family) => {
     if (!fontCss.has(family)) fontCss.set(family, inlineFont(family).catch(() => { fontCss.delete(family); return ''; }));
     return fontCss.get(family);
   }));
@@ -83,7 +85,7 @@ export async function templateCanvases({ layout, slides, design, kit, brand, ima
     await document.fonts?.ready;
     await imagesReady(host);
     const frames = [...host.querySelectorAll('.tpl-frame')];
-    const fontEmbedCSS = await embeddedFonts(layout);
+    const fontEmbedCSS = await embeddedFonts(templateFonts(layout));
     const canvases = [];
     for (const frame of frames) {
       canvases.push(await toCanvas(frame, {
@@ -97,5 +99,33 @@ export async function templateCanvases({ layout, slides, design, kit, brand, ima
     host.remove();
     Object.values(local).forEach((u) => u && URL.revokeObjectURL(u));
     [localBrand.logoUrl, localBrand.photoUrl].forEach((u) => u && URL.revokeObjectURL(u));
+  }
+}
+
+// The closing slide (ClosingSlide) at 1080x1350, drawn the same way: rendered off screen at
+// its design size and rasterised at 2x. `doctor` is the workspace's doctor profile; `layout`
+// the carousel's template, if any, whose fonts it follows; `last` the carousel's last slide,
+// whose background its gradient carries on from (worked out before drawing).
+export async function closingCanvas({ doctor, design, kit, layout = null, last = {} }) {
+  const background = await closingBackground({ layout, design, kit, ...last });
+  const families = closingFonts(closingLook({ layout, design, kit, last, background }));
+  await loadFontCss(families);
+  const local = { ...doctor, photo_url: await blobUrl(doctor?.photo_url), logo_url: await blobUrl(doctor?.logo_url) };
+  const host = document.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  Object.assign(host.style, { position: 'fixed', left: '-20000px', top: '0', width: `${TEMPLATE_WIDTH}px`, pointerEvents: 'none' });
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    flushSync(() => root.render(createElement(ClosingSlide, { doctor: local, design, kit, layout, last, background, fixed: true })));
+    await document.fonts?.ready;
+    await imagesReady(host);
+    return await toCanvas(host.querySelector('.tpl-frame'), {
+      width: TEMPLATE_WIDTH, height: TEMPLATE_HEIGHT, pixelRatio: 2, fontEmbedCSS: await embeddedFonts(families), cacheBust: false,
+    });
+  } finally {
+    root.unmount();
+    host.remove();
+    [local.photo_url, local.logo_url].forEach((u) => u && URL.revokeObjectURL(u));
   }
 }

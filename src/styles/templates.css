@@ -17,6 +17,19 @@
 .tpl > * { z-index: 1; }
 .tpl .tpl-photo, .tpl .tpl-veil { z-index: 0; }
 
+/* Brand colours behind a template made for the other tone: the colour stays exactly as picked
+   and the free-standing text flips so it reads (cards and chips keep their own colours). */
+.tpl.ink-dark :is(.v-title, .v-quote, .v-reading-value, .s-title, .s-info, .s-doctor b) { color: #111928; }
+.tpl.ink-dark :is(.v-body, .v-step-text, .v-mini, .v-yours, .v-foot, .v-reviewed, .s-body, .s-small, .s-marks, .s-doctor > span:first-child) { color: #344054; }
+.tpl.ink-dark :is(.v-tag, .v-kicker, .v-swipe, .v-step-n, .v-logo, .s-kicker, .s-page, .s-cta, .s-ask, .s-logo, .s-info .tpl-icon) { color: #111928; border-color: rgba(17, 25, 40, .4); }
+.tpl.ink-dark .v-tag i { background: #111928; box-shadow: none; }
+.tpl.ink-light :is(.w-title, .w-points li, .g-title, .g-tag b, .p-title) { color: #FFFFFF; }
+.tpl.ink-light :is(.w-body, .w-note, .g-body, .g-note, .g-foot, .p-body, .p-note, .p-small) { color: rgba(255, 255, 255, .86); }
+.tpl.ink-light :is(.w-label, .w-share, .w-page, .g-tag, .g-swipe, .g-logo, .p-kicker, .p-cta, .p-swipe) { color: #FFFFFF; border-color: rgba(255, 255, 255, .5); }
+.tpl.ink-light .g-top { border-color: rgba(255, 255, 255, .35); }
+.tpl.ink-light :is(.c-title, .c-kicker, .c-rule) { color: #FFFFFF; }
+.tpl.ink-light .c-body { color: rgba(255, 255, 255, .88); }
+
 /* Editing: every text is typed into in place; an empty one shows its sample, faded. */
 .tpl-edit { outline: none; border-radius: 4px; cursor: text; min-width: 12px; display: inline-block; user-select: text; }
 .tpl.editable .tpl-edit:hover { box-shadow: 0 0 0 1.5px rgba(90, 160, 255, .55); }
@@ -291,3 +304,91 @@ h1.tpl-edit, h2.tpl-edit, p.tpl-edit { display: block; }
 .tpl .tpl-bg { z-index: 0; }
 /* Counters, tags and pills never wrap onto a second line. */
 .w-page, .p-page, .s-page, .v-tag, .g-tag, .tpl-logo, .w-cta, .s-cta, .p-swipe, .v-swipe, .g-swipe, .w-tip-tag, .tpl-doctor b { white-space: nowrap; }
+
+/* Studio: design elements are selected, dragged and restyled in place (ElementEditor). Empty
+   parts of the layout boxes let presses through to the lines and shapes underneath. */
+.tpl.elements-on .tpl-el { cursor: grab; }
+.tpl.elements-on .tpl-el.tpl-edit { cursor: text; }
+.tpl.elements-on .tpl-el.tpl-pic-btn { cursor: pointer; }
+.tpl.elements-on .tpl-el:not(.sel):hover { outline: 1px dashed rgba(61, 139, 255, .7); outline-offset: 2px; }
+.tpl.elements-on .tpl-across.tpl-el * { pointer-events: visiblePainted; cursor: grab; }
+.tpl.elements-on [class$="-main"], .tpl.elements-on [class$="-top"], .tpl.elements-on [class$="-foot"] { pointer-events: none; }
+.tpl.elements-on [class$="-main"] *, .tpl.elements-on [class$="-top"] *, .tpl.elements-on [class$="-foot"] * { pointer-events: auto; }
+.el-box { position: absolute; z-index: 5; border: 1.5px solid #3D8BFF; border-radius: 3px; pointer-events: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, .7); }
+.el-handle { position: absolute; width: 11px; height: 11px; border: 1.5px solid #3D8BFF; border-radius: 3px; background: #fff; pointer-events: auto; touch-action: none; }
+.el-handle.tl { left: -6px; top: -6px; cursor: nwse-resize; }
+.el-handle.br { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.el-handle.tr { right: -6px; top: -6px; cursor: nesw-resize; }
+.el-handle.bl { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.el-grip {
+  position: absolute; left: 50%; top: -9px; width: 26px; height: 9px; margin-left: -13px; border-radius: 5px 5px 0 0;
+  background: #3D8BFF; pointer-events: auto; cursor: move; touch-action: none;
+}
+.el-toolbar {
+  position: absolute; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 246px; padding: 4px;
+  border-radius: 9px; background: #111928; box-shadow: 0 6px 18px rgba(17, 25, 40, .3); font: 600 11px/1 'Manrope', system-ui, sans-serif;
+}
+.el-toolbar button {
+  height: 26px; min-width: 26px; padding: 0 7px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .12);
+  color: #fff; font: inherit; cursor: pointer;
+}
+.el-toolbar button:hover:not(:disabled), .el-toolbar button.on { background: rgba(255, 255, 255, .26); }
+.el-toolbar button:disabled { opacity: .4; cursor: default; }
+.el-name { max-width: 82px; padding: 0 4px; color: rgba(255, 255, 255, .7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.el-colour { display: inline-flex; width: 26px; height: 26px; border-radius: 6px; overflow: hidden; cursor: pointer; }
+.el-colour input { width: 34px; height: 34px; margin: -4px; padding: 0; border: 0; cursor: pointer; }
+.el-text { flex: 1 0 100%; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; font: 500 12px 'Manrope', system-ui, sans-serif; }
+
+/* The closing slide every carousel ends on (ClosingSlide): the doctor's contact card and a
+   call to action, in the carousel's own colours and fonts. 540x675 canvas pixels. */
+.closing {
+  position: absolute; top: 0; left: 0; overflow: hidden; transform-origin: 0 0; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; padding: 40px 44px 44px; text-align: center;
+  -webkit-font-smoothing: antialiased; user-select: none;
+}
+.closing * { box-sizing: border-box; }
+.closing-top { height: 56px; display: flex; align-items: center; justify-content: center; }
+.closing-logo { max-height: 56px; max-width: 200px; object-fit: contain; }
+.closing-clinic-mark { font: 700 13px/1.2 var(--closing-heading); letter-spacing: .16em; text-transform: uppercase; opacity: .75; }
+.closing-id { display: flex; flex-direction: column; align-items: center; margin-top: 22px; }
+.closing-photo {
+  width: 124px; height: 124px; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center;
+  border: 4px solid var(--closing-accent); background: var(--closing-soft); font: 700 40px var(--closing-heading);
+}
+.closing-photo img { width: 100%; height: 100%; object-fit: cover; }
+.closing-name { margin-top: 18px; font: 700 31px/1.15 var(--closing-heading); letter-spacing: -.01em; }
+.closing-role { margin-top: 6px; font-size: 17px; font-weight: 600; color: var(--closing-accent); }
+.closing-clinic { margin-top: 4px; font-size: 15px; font-weight: 500; opacity: .8; }
+.closing-contacts {
+  width: 100%; margin-top: 24px; padding: 16px 18px; display: flex; flex-direction: column; gap: 11px; border-radius: 16px;
+  background: var(--closing-soft); text-align: left;
+}
+.closing-row { display: flex; align-items: flex-start; gap: 11px; font-size: 15px; line-height: 1.4; }
+.closing-row b { font-weight: 700; opacity: .7; margin-right: 4px; }
+.closing-icon {
+  flex: none; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  margin-top: -4px; background: var(--closing-accent); color: var(--closing-on-accent);
+}
+.closing-cta {
+  margin-top: auto; padding: 15px 26px; border-radius: 999px; background: var(--closing-accent); color: var(--closing-on-accent);
+  font: 700 19px/1.25 var(--closing-heading); max-width: 100%;
+}
+
+/* ================= Calm Circles ================= */
+.tpl-circles { color: #0B0B0B; }
+.tpl-circles.mode-template { background-color: #F0F1F0; }
+.c-rule { color: #0B0B0B; }
+.c-arrow {
+  position: absolute; left: 400px; width: 86px; height: 86px; border-radius: 50%;
+  background: linear-gradient(180deg, #A7B5B1, #DCD3D0); color: #111111;
+  display: flex; align-items: center; justify-content: center;
+}
+.c-kicker { position: absolute; left: 55px; top: 74px; font: 400 15px var(--tpl-body), sans-serif; letter-spacing: .03em; text-transform: uppercase; }
+.c-title { font: 400 1em/.9 var(--tpl-heading), sans-serif; text-transform: uppercase; letter-spacing: .005em; overflow-wrap: normal; }
+.c-title-cover { position: absolute; left: 33px; top: 150px; width: 440px; height: 360px; display: flex; flex-direction: column; justify-content: flex-start; }
+.c-tip { position: absolute; left: 57px; width: 440px; display: flex; flex-direction: column; }
+.c-tip-2, .c-tip-4 { top: 180px; }
+.c-tip-3 { top: 122px; }
+.c-title-tip { max-height: 200px; }
+.c-body-box { margin-top: 16px; width: 330px; max-height: 196px; }
+.c-body { font: 400 1em/1.68 var(--tpl-body), sans-serif; }

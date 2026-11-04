@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Layout from './Layout';
 import Dialog from './Dialog';
 import Loader from './Loader';
 import { useToast } from '../context/ToastContext';
 import { studioApi } from '../api';
 import { errorMessage } from '../api/client';
-import { LANGUAGES } from '../lib/format';
+import { LANGUAGES, specialistTitle } from '../lib/format';
 import {
   BACKGROUND_COLOURS, CORNERS, DEFAULT_BACKGROUND_IMAGE, DEFAULT_LAYOUT, DESIGN_WIDTH, EXPORT_HEIGHT, EXPORT_WIDTH, FONT_GROUPS,
   GRADIENT_PRESETS, MIN_BOX_WIDTH, SCALE_RANGE, TEXT_COLOURS, backgroundCss, brandGradient, brandKit, continuity, cornerOrigin, describeBackground,
@@ -15,12 +15,16 @@ import {
 } from '../lib/studioDesign';
 import { bodyFamily, fontStack, loadFontCss, randomFont } from '../lib/studioFonts';
 import {
-  BoldIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ExpandIcon, ItalicIcon, ShuffleIcon, TrashIcon, UnderlineIcon,
+  BoldIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ExpandIcon, ItalicIcon, RedoIcon, ShuffleIcon, TrashIcon, UnderlineIcon, UndoIcon,
 } from './Icons';
 import { CarouselFullscreen, CarouselTrack } from './CarouselViewer';
 import TemplateSlide from './templates/TemplateSlide';
+import { ElementsContext, Movable, useElementColor } from './templates/parts';
+import { ElementOverlay, HiddenElements, useElementGrab, useMovedInline, withElement } from './templates/ElementEditor';
+import ClosingSlide, { DEFAULT_CLOSING_CTA, MAX_CLOSING_CTA, closingOn } from './ClosingSlide';
 import { TEMPLATES, pictureAspect } from '../lib/carouselTemplates';
 import { download, exportCarousel } from '../lib/slideExport';
+import { MAX_KEYWORDS, captionKeywords, hasSource, isEnglishKeyword, withKeywords, withSource } from '../lib/caption';
 import '../styles/studio.css';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -30,6 +34,14 @@ const MAX_BACKGROUND_IMAGES = 12;
 const MAX_BACKGROUND_BYTES = 5 * 1024 * 1024;
 const PICTURE_REGENERATION_CREDITS = 1; // the backend's PICTURE_REGENERATION_CREDITS
 const BACKGROUND_REGENERATION_CREDITS = 2; // the backend's BACKGROUND_REGENERATION_CREDITS
+const AUTOSAVE_MS = 1500; // a save starts this long after the last edit
+const RETRY_MS = 5000; // and a failed one is tried again after this
+const UNDO_GROUP_MS = 500; // edits closer together than this (typing, a drag) undo as one step
+const MAX_UNDO = 100;
+// The body PUT /studio/projects/{id} takes: one language's words, plus the shared design.
+const saveBody = (language, content, design, templateId) => ({
+  language, slides: content.slides, caption: content.caption, hashtags: content.hashtags, design, template_id: templateId,
+});
 const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'carousel';
 
 function AutoTextarea({ value, onChange, className, style, ariaLabel }) {
@@ -51,8 +63,39 @@ const HANDLES = ['tl', 'tr', 'ml', 'mr', 'bl', 'br'];
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round = (v, step) => Math.round(v / step) * step;
 
-export function SlideCanvas({ slide, index, count = 1, design, kit, brand, backgroundUrl, editing = false, readOnly = false, kicker = true, onText, onLayout, onEdit }) {
+// The continuity line and rings, a movable element ('flow') whose colour override paints them.
+function FlowLines({ c, width, height, m, color, accent }) {
+  const over = useElementColor('flow');
+  const ink = over || color;
+  const ring = over || accent;
+  return (
+    <Movable id="flow" kind="line">
+      <svg className="slide-flow" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" focusable="false">
+        {c.rings.map((r) => (
+          <circle key={r.cx} cx={r.cx} cy={r.cy} r={r.r} fill="none" stroke={ring} strokeOpacity={0.55} strokeWidth={c.line * 1.6} />
+        ))}
+        <line x1={c.threadFrom} x2={c.threadTo} y1={c.threadY} y2={c.threadY} stroke={ink} strokeOpacity={0.45} strokeWidth={c.line} />
+        <circle cx={c.station} cy={c.threadY} r={c.line * 2.4} fill={ring} />
+        {c.stop !== null && <circle cx={c.stop} cy={c.threadY} r={c.line * 3.2} fill={ink} />}
+        {c.arrow && (
+          <path d={`M ${width - m.pad * 1.1} ${c.threadY - m.pad * 0.4} L ${width - m.pad * 0.6} ${c.threadY} L ${width - m.pad * 1.1} ${c.threadY + m.pad * 0.4}`}
+            fill="none" stroke={ink} strokeOpacity={0.8} strokeWidth={c.line * 1.4} strokeLinecap="round" strokeLinejoin="round" />
+        )}
+      </svg>
+    </Movable>
+  );
+}
+
+// Its design elements (kicker, flow line, footer, logo and photo badges) take the slide's
+// `elements` overrides; with `onElementChange` they're selected and moved in place.
+export function SlideCanvas({
+  slide, index, count = 1, design, kit, brand, backgroundUrl, editing = false, readOnly = false, kicker = true, onText, onLayout, onEdit,
+  selectedElement = null, onSelectElement, onElementChange,
+}) {
   const frame = useRef(null);
+  const interactive = Boolean(!readOnly && onElementChange);
+  const elements = slide.elements;
+  const grab = useElementGrab({ rootRef: frame, elements, onSelect: onSelectElement, onChange: onElementChange });
   const boxRef = useRef(null);
   const [width, setWidth] = useState(DESIGN_WIDTH);
   const [drag, setDrag] = useState(null);
@@ -72,6 +115,10 @@ export function SlideCanvas({ slide, index, count = 1, design, kit, brand, backg
 
   const scale = width / DESIGN_WIDTH;
   const height = (width * EXPORT_HEIGHT) / EXPORT_WIDTH;
+  const elementsValue = useMemo(() => ({
+    elements: elements || {}, size: { w: width, h: height }, grab: interactive ? grab : null, selected: interactive ? selectedElement : null,
+  }), [elements, width, height, interactive, grab, selectedElement]);
+  useMovedInline(frame, [elements, width]);
   const m = metrics(scale, design);
   const color = slideTextColor(design, kit, backgroundUrl ? slide : { ...slide, background_image: null });
   const layout = slide.layout || DEFAULT_LAYOUT;
@@ -146,8 +193,10 @@ export function SlideCanvas({ slide, index, count = 1, design, kit, brand, backg
   };
 
   return (
-    <div ref={frame} className={`slide-canvas ${readOnly ? 'readonly' : ''}`}
-      style={{ ...backgroundStyle, color }} aria-label={`Slide ${index + 1} canvas`}>
+    <ElementsContext.Provider value={elementsValue}>
+    <div ref={frame} className={`slide-canvas ${readOnly ? 'readonly' : ''} ${interactive ? 'elements-on' : ''}`}
+      style={{ ...backgroundStyle, color }} aria-label={`Slide ${index + 1} canvas`}
+      onPointerDown={interactive ? () => onSelectElement?.(null) : undefined}>
       {photo && (
         <>
           <img className="slide-photo" src={backgroundUrl} alt="" draggable={false}
@@ -155,27 +204,16 @@ export function SlideCanvas({ slide, index, count = 1, design, kit, brand, backg
           <span className="slide-photo-tint" style={{ background: overlayColor(photo) }} />
         </>
       )}
-      {count > 1 && (
-        <svg className="slide-flow" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" focusable="false">
-          {c.rings.map((r) => (
-            <circle key={r.cx} cx={r.cx} cy={r.cy} r={r.r} fill="none" stroke={kit.accent} strokeOpacity={0.55} strokeWidth={c.line * 1.6} />
-          ))}
-          <line x1={c.threadFrom} x2={c.threadTo} y1={c.threadY} y2={c.threadY} stroke={color} strokeOpacity={0.45} strokeWidth={c.line} />
-          <circle cx={c.station} cy={c.threadY} r={c.line * 2.4} fill={kit.accent} />
-          {c.stop !== null && <circle cx={c.stop} cy={c.threadY} r={c.line * 3.2} fill={color} />}
-          {c.arrow && (
-            <path d={`M ${width - m.pad * 1.1} ${c.threadY - m.pad * 0.4} L ${width - m.pad * 0.6} ${c.threadY} L ${width - m.pad * 1.1} ${c.threadY + m.pad * 0.4}`}
-              fill="none" stroke={color} strokeOpacity={0.8} strokeWidth={c.line * 1.4} strokeLinecap="round" strokeLinejoin="round" />
-          )}
-        </svg>
-      )}
+      {count > 1 && <FlowLines c={c} width={width} height={height} m={m} color={color} accent={kit.accent} />}
       {kickerCorner && (
-        <span
-          className="slide-kicker"
-          style={{ fontSize: m.kicker, top: m.pad + m.kicker * 0.4, ...(kickerCorner === 'tl' ? { left: m.pad } : { right: m.pad }) }}
-        >
-          {count > 1 ? `${index + 1} / ${count}` : `SLIDE ${index + 1}`}
-        </span>
+        <Movable id="kicker" kind="text">
+          <span
+            className="slide-kicker"
+            style={{ fontSize: m.kicker, top: m.pad + m.kicker * 0.4, ...(kickerCorner === 'tl' ? { left: m.pad } : { right: m.pad }) }}
+          >
+            {count > 1 ? `${index + 1} / ${count}` : `SLIDE ${index + 1}`}
+          </span>
+        </Movable>
       )}
 
       <div
@@ -223,42 +261,30 @@ export function SlideCanvas({ slide, index, count = 1, design, kit, brand, backg
         )}
       </div>
 
-      <span className="slide-footer" style={{ left: footerLeft, fontSize: m.footer, bottom: m.pad + m.photo / 2 - m.footer * 0.6 }}>{brand.footer}</span>
+      <Movable id="footer" kind="text">
+        <span className="slide-footer" style={{ left: footerLeft, fontSize: m.footer, bottom: m.pad + m.photo / 2 - m.footer * 0.6 }}>{brand.footer}</span>
+      </Movable>
 
       {design.logo_position !== 'hidden' && (
-        <span className="slide-badge logo" style={{ ...badge(design.logo_position, m.logo), borderRadius: m.logo * 0.22, fontSize: m.logo * 0.32 }}>
-          {brand.logoUrl && !broken.logo ? <img src={brand.logoUrl} alt="" onError={() => setBroken((b) => ({ ...b, logo: true }))} /> : brand.clinicInitials}
-        </span>
+        <Movable id="logo" kind="image">
+          <span className="slide-badge logo" style={{ ...badge(design.logo_position, m.logo), borderRadius: m.logo * 0.22, fontSize: m.logo * 0.32 }}>
+            {brand.logoUrl && !broken.logo ? <img src={brand.logoUrl} alt="" onError={() => setBroken((b) => ({ ...b, logo: true }))} /> : brand.clinicInitials}
+          </span>
+        </Movable>
       )}
       {design.photo_position !== 'hidden' && (
-        <span className="slide-badge photo" style={{ ...badge(design.photo_position, m.photo), borderWidth: m.ring, fontSize: m.photo * 0.32 }}>
-          {brand.photoUrl && !broken.photo ? <img src={brand.photoUrl} alt="" onError={() => setBroken((b) => ({ ...b, photo: true }))} /> : brand.doctorInitials}
-        </span>
+        <Movable id="photo" kind="image">
+          <span className="slide-badge photo" style={{ ...badge(design.photo_position, m.photo), borderWidth: m.ring, fontSize: m.photo * 0.32 }}>
+            {brand.photoUrl && !broken.photo ? <img src={brand.photoUrl} alt="" onError={() => setBroken((b) => ({ ...b, photo: true }))} /> : brand.doctorInitials}
+          </span>
+        </Movable>
+      )}
+      {interactive && selectedElement && (
+        <ElementOverlay frameRef={frame} rootRef={frame} id={selectedElement} elements={elements} version={width}
+          onChange={onElementChange} onSelect={onSelectElement} />
       )}
     </div>
-  );
-}
-
-// Keeps the doctor's raw typing (spaces included) and reports the parsed list; picks up
-// outside changes (regenerate, discard, language switch) when they differ from it.
-function HashtagInput({ value, onChange }) {
-  const parse = (text) => text.split(/[\s,]+/).filter(Boolean);
-  const [text, setText] = useState(value.join(' '));
-  useEffect(() => {
-    setText((current) => (same(parse(current), value) ? current : value.join(' ')));
-  }, [value]);
-  return (
-    <input
-      className="studio-input"
-      style={{ marginTop: 8 }}
-      aria-label="Hashtags"
-      value={text}
-      onChange={(e) => {
-        setText(e.target.value);
-        onChange(parse(e.target.value));
-      }}
-      placeholder="#hashtags"
-    />
+    </ElementsContext.Provider>
   );
 }
 
@@ -298,20 +324,21 @@ function Placement({ label, value, other, otherName, onPick }) {
 // The doctor's name line, initials and images drawn on every slide.
 export function brandLockup(doctor) {
   return {
-    footer: [doctor.name, doctor.specialization].filter(Boolean).join(' · '),
+    footer: [doctor.name, specialistTitle(doctor.specialization)].filter(Boolean).join(' · '),
     clinicInitials: initialsOf(doctor.clinic_name || doctor.name),
     doctorInitials: initialsOf(doctor.name),
     logoUrl: doctor.logo_url,
     photoUrl: doctor.photo_url,
     // For designed templates, which show the doctor's name and specialty on their own.
     name: doctor.name || '',
-    role: doctor.specialization || '',
+    role: specialistTitle(doctor.specialization),
   };
 }
 
 export default function ContentStudio() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
   const [ws, setWs] = useState(null);
   const [error, setError] = useState('');
@@ -328,15 +355,174 @@ export default function ContentStudio() {
   const [busy, setBusy] = useState(null);
   const [hue, setHue] = useState(212);
   const [confirmVariant, setConfirmVariant] = useState(null);
+  const [variantTarget, setVariantTarget] = useState('');
+  // The caption's keywords box: what's typed, and why it was refused (English only).
+  const [keywordDraft, setKeywordDraft] = useState('');
+  const [keywordError, setKeywordError] = useState('');
+  // The doctor changed the keywords since the caption was written: offer to write it around them.
+  const [keywordsChanged, setKeywordsChanged] = useState(false);
+  useEffect(() => setKeywordsChanged(false), [language]);
   const fileInput = useRef(null);
+  // The design element selected on the slide in view (ElementEditor), by its id.
+  const [selectedEl, setSelectedEl] = useState(null);
+  useEffect(() => setSelectedEl(null), [active, language]);
+
+  // Auto-save: every edit is saved about 1.5s after the last one, one save at a time. What was
+  // last saved, per language, is kept as the exact body sent, so a change is never saved twice
+  // and a save never runs for nothing. 'saved' | 'pending' | 'saving' | 'error'.
+  const [saveStatus, setSaveStatus] = useState('saved');
+  const sent = useRef({});
+  const saving = useRef(null);
+  const timer = useRef(null);
+  const latest = useRef({});
+  latest.current = { language, drafts, design, templateId, ws };
+
+  // Undo and redo: each change to the words, the design or the template is a step, and a run
+  // of changes close together (typing, a drag) is one step. Anything from the server (opening,
+  // regenerating, the image library) or a language switch starts the history afresh, so an
+  // undo never points a slide at an image the server has let go. Each state taken from the
+  // server is marked as such (`adopted`), not flagged once: two loads close together (React's
+  // development double-load) must both start afresh, whichever order their effects run in.
+  const history = useRef({ past: [], future: [], current: null, at: 0 });
+  const adopted = useRef(new WeakSet());
+  const [, setHistoryTick] = useState(0);
+  useEffect(() => {
+    const h = history.current;
+    const now = { drafts, design, templateId };
+    const unchanged = h.current && h.current.drafts === drafts && h.current.design === design && h.current.templateId === templateId;
+    if (unchanged) return;
+    // Fresh when the drafts have just become a state from the server (not when an undo went
+    // back to one and something else changed since).
+    if (!h.current || (h.current.drafts !== drafts && adopted.current.has(drafts))) Object.assign(h, { past: [], future: [] });
+    else {
+      const t = Date.now();
+      if (t - h.at > UNDO_GROUP_MS) h.past = [...h.past.slice(1 - MAX_UNDO), h.current];
+      h.future = [];
+      h.at = t;
+    }
+    h.current = now;
+    setHistoryTick((n) => n + 1);
+  }, [drafts, design, templateId]);
+  useEffect(() => {
+    Object.assign(history.current, { past: [], future: [] });
+    setHistoryTick((n) => n + 1);
+  }, [language]);
+  const step = useCallback((from) => {
+    const h = history.current;
+    if (!h[from].length) return;
+    const target = from === 'past' ? h.past[h.past.length - 1] : h.future[0];
+    if (from === 'past') Object.assign(h, { past: h.past.slice(0, -1), future: [h.current, ...h.future] });
+    else Object.assign(h, { future: h.future.slice(1), past: [...h.past, h.current] });
+    Object.assign(h, { current: target, at: 0 });
+    setDrafts(target.drafts);
+    setDesign(target.design);
+    setTemplateId(target.templateId);
+    setEditing(false);
+    setSelectedEl(null);
+    setHistoryTick((n) => n + 1);
+  }, []);
+  const undo = useCallback(() => step('past'), [step]);
+  const redo = useCallback(() => step('future'), [step]);
+  // Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z (or Ctrl+Y), except while typing, where the field's own undo runs.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const t = e.target;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) undo();
+      else if ((key === 'z' && e.shiftKey) || key === 'y') redo();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo]);
 
   // Adopt a workspace from the server as the new saved state.
   const adopt = useCallback((next, keep = {}) => {
     setWs(next);
-    setDrafts((current) => ({ ...next.content, ...keep.drafts, ...(keep.mergeCaption ? { [keep.mergeCaption]: { ...current[keep.mergeCaption], caption: next.content[keep.mergeCaption].caption, hashtags: next.content[keep.mergeCaption].hashtags } } : {}) }));
+    setDrafts((current) => {
+      const merged = { ...next.content, ...keep.drafts, ...(keep.mergeCaption ? { [keep.mergeCaption]: { ...current[keep.mergeCaption], caption: next.content[keep.mergeCaption].caption, hashtags: next.content[keep.mergeCaption].hashtags } } : {}) };
+      adopted.current.add(merged);
+      return merged;
+    });
     if (!keep.design) setDesign(next.design);
     if (!keep.template) setTemplateId(next.project.template_id ?? null);
+    sent.current = Object.fromEntries(Object.entries(next.content).map(([lang, c]) => [
+      lang, JSON.stringify(saveBody(lang, c, next.design, next.project.template_id ?? null)),
+    ]));
   }, []);
+
+  const pendingBody = () => {
+    const { language: lang, drafts: all, design: d, templateId: t } = latest.current;
+    const body = lang && all[lang] && d ? saveBody(lang, all[lang], d, t ?? null) : null;
+    return body && JSON.stringify(body) !== sent.current[lang] ? body : null;
+  };
+
+  // Saves what's pending now, and again if more changed meanwhile. Resolves true once
+  // everything is saved, false if a save failed (it's retried shortly).
+  const flush = useCallback(() => {
+    clearTimeout(timer.current);
+    if (saving.current) {
+      saving.current.again = true;
+      return saving.current.promise;
+    }
+    const run = { again: false };
+    saving.current = run;
+    run.promise = (async () => {
+      let ok = true;
+      do {
+        run.again = false;
+        const body = pendingBody();
+        if (!body) continue;
+        setSaveStatus('saving');
+        try {
+          const next = await studioApi.save(id, body);
+          sent.current[body.language] = JSON.stringify(body);
+          // Only the server's view of the project (status, variants, images); the drafts
+          // on screen stay as they are, so typing during a save is never undone.
+          setWs(next);
+        } catch (e) {
+          ok = false;
+          setSaveStatus((was) => {
+            if (was !== 'error') toast.error(`Couldn't save your changes: ${errorMessage(e)}`);
+            return 'error';
+          });
+        }
+      } while (ok && run.again);
+      saving.current = null;
+      if (ok) setSaveStatus(pendingBody() ? 'pending' : 'saved');
+      else timer.current = setTimeout(() => flush(), RETRY_MS);
+      return ok;
+    })();
+    return run.promise;
+  }, [id, toast]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Debounced: a save starts once the edits pause.
+  useEffect(() => {
+    if (!ws || !pendingBody()) return;
+    setSaveStatus((s) => (s === 'error' || s === 'saving' ? s : 'pending'));
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => flush(), AUTOSAVE_MS);
+  }, [drafts, design, templateId, language, ws, flush]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Leaving the studio (any route) saves what's pending; closing the tab tries to, and asks
+  // first while something is still unsaved.
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    if (pendingBody()) flush();
+  }, [flush]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const warn = (e) => {
+      if (!pendingBody() && !saving.current) return;
+      flush();
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [flush]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     studioApi.workspace(id)
@@ -348,29 +534,27 @@ export default function ContentStudio() {
   }, [id, adopt]);
 
   const content = language ? drafts[language] : null;
-  const saved = ws && language ? ws.content[language] : null;
-  const dirty = Boolean(ws && (
-    (content && !same(content, saved)) || !same(design, ws.design) || (templateId ?? null) !== (ws.project.template_id ?? null)
-  ));
-
-  useEffect(() => {
-    if (!dirty) return undefined;
-    const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
 
   const kit = useMemo(() => (ws ? brandKit(ws.settings) : null), [ws]);
   const brand = useMemo(() => (ws ? brandLockup(ws.doctor) : null), [ws]);
 
-  const back = () => {
-    if (dirty && !window.confirm('You have unsaved changes in the studio. Leave without saving?')) return;
-    navigate(`/projects/${id}`);
+  // Opened from the project page: step back to it. Opened straight after creating
+  // (or by link): swap the studio for the project page, so Back from there goes further back.
+  const leave = (studioLanguage) => {
+    if (location.state?.fromProject) navigate(-1);
+    else navigate(`/projects/${id}`, { replace: true, state: { studioLanguage } });
+  };
+
+  // Back to the project once everything is saved (a failed save asks first).
+  const back = async () => {
+    const ok = await flush();
+    if (!ok && !window.confirm('Your latest changes could not be saved yet. Leave the studio anyway?')) return;
+    leave(latest.current.language);
   };
 
   if (!ws || !language) {
     return (
-      <Layout kicker="Desktop editing" title="Content Studio" onBack={() => navigate(`/projects/${id}`)}>
+      <Layout kicker="Desktop editing" title="Content Studio" onBack={() => leave()}>
         {error ? <div className="banner banner-error">{error}</div> : <Loader label="Opening the studio…" />}
       </Layout>
     );
@@ -380,14 +564,19 @@ export default function ContentStudio() {
   if (!content) {
     return (
       <Layout kicker="Desktop editing" title="Content Studio" onBack={back}>
-        <div className="banner">Approve the strategy on the project page to generate the carousel, then design it here.</div>
-        <button className="btn btn-primary" onClick={() => navigate(`/projects/${id}`)}>Go to project</button>
+        <div className="banner">Generate the content on the project page to make the carousel, then design it here.</div>
+        <button className="btn btn-primary" onClick={() => leave()}>Go to project</button>
       </Layout>
     );
   }
 
   const slides = content.slides;
+  // The closing slide sits after the last one (not a slide of its own: not counted, not edited here).
+  const showClosing = closingOn(design);
+  const total = slides.length + (showClosing ? 1 : 0);
+  const onClosing = showClosing && active >= slides.length;
   const index = Math.min(active, slides.length - 1);
+  const trackIndex = onClosing ? slides.length : index;
   const slide = slides[index];
   const template = ws.templates.find((t) => t.id === templateId);
   const approved = ['Approved', 'Exported'].includes(project.status);
@@ -396,6 +585,14 @@ export default function ContentStudio() {
   const setContent = (patch) => setDrafts((d) => ({ ...d, [language]: { ...d[language], ...patch } }));
   const setSlide = (patch) => setContent({ slides: slides.map((s, i) => (i === index ? { ...s, ...patch } : s)) });
   const patchDesign = (patch) => setDesign((d) => ({ ...d, ...patch }));
+  // One design element of slide `i` (from the current drafts, so a drag never works on a stale copy).
+  const setElement = (i, elId, el) => setDrafts((d) => {
+    const c = d[language];
+    return { ...d, [language]: { ...c, slides: c.slides.map((s, k) => (k === i ? withElement(s, elId, el) : s)) } };
+  });
+  const elementProps = (i) => ({
+    selectedElement: selectedEl, onSelectElement: setSelectedEl, onElementChange: (elId, el) => setElement(i, elId, el),
+  });
 
   const addSlide = () => {
     setContent({ slides: [...slides, { heading: 'New slide', body: '' }] });
@@ -410,7 +607,7 @@ export default function ContentStudio() {
   // null, as the server stores "template default position and size" - not a missing key.
   const resetPosition = () => setSlide({ layout: null });
   const go = (i) => {
-    setActive(clamp(i, 0, slides.length - 1));
+    setActive(clamp(i, 0, total - 1));
     setEditing(false);
   };
   const isOn = { bold: false, italic: false, underline: false, ...slide.text_style };
@@ -420,35 +617,40 @@ export default function ContentStudio() {
     setSlide({ text_style: next.bold || next.italic || next.underline ? next : null });
   };
 
-  const save = async () => {
-    setBusy('save');
-    try {
-      await studioApi.save(project.id, {
-        language, slides: content.slides, caption: content.caption, hashtags: content.hashtags, design, template_id: templateId,
-      });
-      toast(approved ? 'Saved to project. The content is back in review.' : 'Saved to project.');
-      // Saved, so nothing is left to warn about: go straight back to the project.
-      navigate(`/projects/${id}`, { state: { studioLanguage: language } });
-    } catch (e) {
-      toast.error(errorMessage(e));
-      setBusy(null);
+  // The caption's keywords line and source line (lib/caption.js).
+  const keywords = captionKeywords(content.caption);
+  const sourceOn = hasSource(content.caption, ws.source_line);
+  const setKeywords = (list) => {
+    setContent({ caption: withKeywords(content.caption, list) });
+    setKeywordsChanged(true);
+  };
+  const addKeyword = (text) => {
+    const keyword = text.trim().replace(/\s+/g, ' ');
+    if (!keyword) return;
+    if (!isEnglishKeyword(keyword)) {
+      setKeywordError('Type keywords in English (letters and numbers), even for a Hindi or Marathi caption.');
+      return;
     }
+    setKeywordError('');
+    setKeywordDraft('');
+    if (keywords.some((k) => k.toLowerCase() === keyword.toLowerCase()) || keywords.length >= MAX_KEYWORDS) return;
+    setKeywords([...keywords, keyword]);
   };
+  const suggestions = (ws.keyword_suggestions || []).filter((k) => !keywords.some((x) => x.toLowerCase() === k.toLowerCase()));
 
-  const discard = () => {
-    setDrafts(ws.content);
-    setDesign(ws.design);
-    setTemplateId(ws.project.template_id ?? null);
-    setEditing(false);
-  };
-
-  // Regenerating replaces only the caption; other unsaved edits on this language stay.
+  // Regenerating replaces only the caption; other unsaved edits on this language stay, and
+  // so do the keywords and the source choice made here. The new caption is written around the
+  // keywords on screen (the profile's, when none were ever set here).
   const regenerateCaption = async () => {
     setBusy('caption');
     try {
-      const next = await studioApi.regenerateCaption(project.id, language);
+      const next = await studioApi.regenerateCaption(project.id, language, keywordsChanged || keywords.length ? keywords : undefined);
+      const fresh = next.content[language];
+      const caption = withSource(withKeywords(fresh.caption, keywords), ws.source_line, sourceOn);
+      next.content = { ...next.content, [language]: { ...fresh, caption } };
       adopt(next, { design: true, template: true, mergeCaption: language, drafts: Object.fromEntries(Object.entries(drafts).filter(([l]) => l !== language)) });
-      toast('New caption generated (4 AI credits).');
+      setKeywordsChanged(false);
+      toast(keywords.length ? 'New caption written around your keywords (4 AI credits).' : 'New caption generated (4 AI credits).');
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -456,10 +658,10 @@ export default function ContentStudio() {
     }
   };
 
-  const switchLanguage = (lang) => {
+  const switchLanguage = async (lang) => {
     if (lang === language) return;
-    if (dirty) {
-      toast.error('Save or discard your changes before switching language.');
+    if (!(await flush())) {
+      toast.error('Your changes are not saved yet. Try again in a moment.');
       return;
     }
     const v = variant(lang);
@@ -477,13 +679,18 @@ export default function ContentStudio() {
 
   const createVariant = async (lang) => {
     setConfirmVariant(null);
+    if (!(await flush())) {
+      toast.error('Your changes are not saved yet. Try again in a moment.');
+      return;
+    }
+    setVariantTarget(lang);
     setBusy('variant');
     try {
       const next = await studioApi.createVariant(project.id, lang);
       adopt(next);
       setLanguage(lang);
       setActive(0);
-      toast(`${lang} version created (4 AI credits). Review the wording before saving.`);
+      toast(`${lang} version written (4 AI credits). Review the wording; your edits save automatically.`);
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -502,10 +709,13 @@ export default function ContentStudio() {
     <TemplateSlide layout={layout} slide={slides[i]} index={i} count={slides.length} brand={brand} design={design} kit={kit}
       pictureUrl={pictureUrl(slides[i])} backgroundUrl={photoUrl(slides[i])} editable={editable}
       onChange={(next) => setContent({ slides: slides.map((x, k) => (k === i ? next : x)) })}
-      onPicture={(k) => setPictureMenu(k)} />
+      onPicture={(k) => setPictureMenu(k)} {...(editable ? elementProps(i) : {})} />
   );
+  // The closing slide carries on from the last slide's background.
+  const lastSlide = { slide: slides[slides.length - 1], index: slides.length - 1, count: slides.length, photoUrl: photoUrl(slides[slides.length - 1]) };
+  const closingSlide = <ClosingSlide doctor={ws.doctor || {}} design={design} kit={kit} layout={layout} last={lastSlide} />;
   // Every other slide of the strip, as it will export (only the one in view is editable).
-  const viewSlide = (i) => (layout ? templateSlide(i, false) : (
+  const viewSlide = (i) => (i >= slides.length ? closingSlide : layout ? templateSlide(i, false) : (
     <SlideCanvas slide={slides[i]} index={i} count={slides.length} design={design} kit={kit} brand={brand}
       backgroundUrl={photoUrl(slides[i])} readOnly />
   ));
@@ -539,7 +749,7 @@ export default function ContentStudio() {
         ...drafts,
         [language]: { ...content, slides: slides.map((s, i) => (i === index ? { ...s, background_image: background } : s)) },
       });
-      toast(`Added behind slide ${index + 1}. Save to project to keep it.`);
+      toast(`Added behind slide ${index + 1}.`);
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -577,7 +787,7 @@ export default function ContentStudio() {
       const next = Object.fromEntries(Object.entries(drafts).map(([l, c]) => [l, { ...c, slides: c.slides.map(keepKnown) }]));
       next[language] = { ...content, slides: slides.map((s, i) => ({ ...s, background_image: laid[i] || null })) };
       adoptLibrary(workspace, next);
-      toast('New backgrounds are on the canvas. Save to project to keep them.');
+      toast('New backgrounds are on the canvas.');
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -599,7 +809,7 @@ export default function ContentStudio() {
       const next = Object.fromEntries(Object.entries(drafts).map(([l, c]) => [l, { ...c, slides: c.slides.map(keepKnown) }]));
       next[language] = setPicture(i, image);
       adoptLibrary(workspace, next);
-      toast(`New picture on slide ${i + 1}. Save to project to keep it.`);
+      toast(`New picture on slide ${i + 1}.`);
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -619,7 +829,7 @@ export default function ContentStudio() {
       const next = await studioApi.uploadBackground(project.id, file);
       const added = next.background_images[next.background_images.length - 1];
       adoptLibrary(next, { ...drafts, [language]: setPicture(i, { image_id: added.id }) });
-      toast(`Picture added to slide ${i + 1}. Save to project to keep it.`);
+      toast(`Picture added to slide ${i + 1}.`);
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -631,7 +841,7 @@ export default function ContentStudio() {
   const useTemplateDesign = () => {
     setContent({ slides: slides.map((x) => ({ ...x, background_image: null })) });
     patchDesign({ background: { kind: 'template' } });
-    toast('Back to the template design. Save to project to keep it.');
+    toast('Back to the template design.');
   };
 
   // No photos: every slide of this language on the doctor's brand gradient (free).
@@ -639,36 +849,65 @@ export default function ContentStudio() {
   const useBrandGradient = () => {
     setContent({ slides: slides.map((s) => ({ ...s, background_image: null })) });
     patchDesign({ background: brandBackground });
-    toast('Slides now use your brand gradient. Save to project to keep it.');
+    toast('Slides now use your brand gradient.');
+  };
+
+  // A colour or gradient picked in the studio fills every slide exactly as chosen: the photos
+  // come off every slide (in every language, as the design is shared) so nothing covers it,
+  // and a designed template's own background steps aside. Undo brings the photos back.
+  const applyBackground = (background) => {
+    const covered = Object.values(drafts).some((c) => c.slides.some((s) => s.background_image));
+    if (covered) {
+      setDrafts((d) => Object.fromEntries(Object.entries(d).map(([l, c]) => [
+        l, { ...c, slides: c.slides.map((s) => (s.background_image ? { ...s, background_image: null } : s)) },
+      ])));
+      toast('Background photos are off so your colour shows. Undo brings them back.');
+    }
+    patchDesign({ background });
   };
 
   const runExport = async (preset) => {
     setBusy(preset);
     try {
+      // Pending edits are saved first; saving approved content sends it back to review.
+      if (!(await flush())) throw new Error('your latest changes could not be saved');
+      if (!['Approved', 'Exported'].includes(latest.current.ws?.project.status)) {
+        toast.error('Your changes sent the content back to review. Approve it on the project page to export.');
+        return;
+      }
       const zip = await exportCarousel({
-        slides, design, kit, brand, backgroundUrls, caption: content.caption, hashtags: content.hashtags, templateLayout: layout,
-        includeCaption: preset === 'instagram', fileStem: `${slug(project.name)}-${language.toLowerCase()}`,
+        slides, design, kit, brand, backgroundUrls, caption: content.caption, hashtags: [], templateLayout: layout,
+        includeCaption: preset === 'instagram', fileStem: `${slug(project.name)}-${language.toLowerCase()}`, doctor: ws.doctor || null,
       });
       download(zip, `${slug(project.name)}-${language.toLowerCase()}-${preset === 'instagram' ? 'instagram' : 'png-set'}.zip`);
-      toast(`Exported ${slides.length} slide${slides.length === 1 ? '' : 's'}${preset === 'instagram' ? ' with caption' : ''}.`);
+      const files = slides.length + (showClosing ? 1 : 0);
+      toast(`Exported ${files} slide${files === 1 ? '' : 's'}${preset === 'instagram' ? ' with caption' : ''}.`);
     } catch (e) {
       toast.error(`Export failed: ${e.message}`);
     } finally {
       setBusy(null);
     }
   };
-  const exportBlocked = !approved ? 'Approve the content on the project page to export.' : dirty ? 'Save your changes before exporting.' : null;
+  const exportBlocked = !approved ? 'Approve the content on the project page to export.' : null;
 
-  const status = busy === 'save' ? ['saving', 'Saving…'] : dirty ? ['dirty', 'Unsaved changes'] : ['saved', 'All changes saved'];
+  const status = {
+    saved: ['saved', 'All changes saved'],
+    pending: ['saving', 'Saving…'],
+    saving: ['saving', 'Saving…'],
+    error: ['error', 'Save failed, retrying'],
+  }[saveStatus];
   const textIsAuto = design.text_color === 'auto';
   const gradientFromHue = { kind: 'gradient', from_color: kit.primary, to_color: hslToHex(hue), angle: 160 };
 
   const pickHue = (e) => setHue(hueFromPointer(e));
-  const brandColours = ws.settings?.brand_preferences?.brand_colors || [];
+  const brandColours = [...new Set((ws.settings?.brand_preferences?.brand_colors || []).map((c) => c.toUpperCase()))];
   // Every gradient the doctor picked (several at sign-up), besides the main one above.
   const brandGradients = (ws.settings?.brand_preferences?.brand_gradients || [])
     .map((g) => ({ kind: 'gradient', from_color: g.from_color, to_color: g.to_color, angle: g.angle ?? 160 }))
     .filter((g) => !same(g, brandBackground));
+  // The gradients the doctor picked themselves (the main one first), for the Your colours panel.
+  const pickedGradients = (ws.settings?.brand_preferences?.brand_gradient || brandGradients.length) ? [brandBackground, ...brandGradients] : [];
+  const solidOn = (hex) => design.background.kind === 'solid' && design.background.color?.toUpperCase() === hex;
   // The background in words, naming the doctor's own gradients as theirs.
   const mine = [brandBackground, ...brandGradients].findIndex((g) => same(g, design.background));
   const backgroundName = mine < 0 ? describeBackground(design.background) : `Your brand gradient${mine ? ` ${mine + 1}` : ''}`;
@@ -685,33 +924,42 @@ export default function ContentStudio() {
             </span>
           </div>
           <div className="studio-bar-actions">
-            <span className={`save-pill ${status[0]}`}>{status[1]}</span>
-            {dirty && <button className="btn btn-ghost btn-sm" onClick={discard}>Discard</button>}
+            <button type="button" className="icon-action" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!history.current.past.length} onClick={undo}>
+              <UndoIcon width={16} height={16} strokeWidth={2} />
+            </button>
+            <button type="button" className="icon-action" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!history.current.future.length} onClick={redo}>
+              <RedoIcon width={16} height={16} strokeWidth={2} />
+            </button>
+            <span className={`save-pill ${status[0]}`} role="status">{status[1]}</span>
             <button className="btn btn-secondary btn-sm" title={exportBlocked || 'PNG set, one file per slide'} disabled={Boolean(exportBlocked) || busy !== null} onClick={() => runExport('png')}>
               {busy === 'png' ? 'Exporting…' : 'Export'}
             </button>
-            <button className="btn btn-primary btn-sm" disabled={!dirty || busy !== null} onClick={save}>
-              {busy === 'save' ? 'Saving…' : 'Save to project'}
-            </button>
+            <button className="btn btn-primary btn-sm" onClick={back}>Back to project</button>
           </div>
         </section>
 
-        {approved && dirty && (
-          <div className="banner banner-warn">This content is approved. Saving sends it back to review before it can be exported again.</div>
+        {approved && (
+          <div className="banner banner-warn">This content is approved. Edits save automatically and send it back to review before it can be exported again.</div>
         )}
 
         <div className="studio-grid">
           <div className="studio-col">
-            <Collapsible title="Slides" meta={`${slides.length} · editing ${index + 1}`}>
+            <Collapsible title="Slides" meta={`${slides.length} · ${onClosing ? 'closing slide' : `editing ${index + 1}`}`}>
               <div className="slide-list">
                 {slides.map((s, i) => (
-                  <button key={i} type="button" className={`slide-item ${i === index ? 'on' : ''}`} onClick={() => { setActive(i); setEditing(false); }}>
+                  <button key={i} type="button" className={`slide-item ${i === index && !onClosing ? 'on' : ''}`} onClick={() => { setActive(i); setEditing(false); }}>
                     <b>{i + 1}</b><span>{s.heading || 'Untitled slide'}</span>
                   </button>
                 ))}
+                {/* New slides go in before the closing slide, which always ends the carousel. */}
                 {!layout && (
                   <button type="button" className="add-slide" disabled={slides.length >= MAX_SLIDES} onClick={addSlide}>
                     + Add slide
+                  </button>
+                )}
+                {showClosing && (
+                  <button type="button" className={`slide-item ${onClosing ? 'on' : ''}`} onClick={() => { setActive(slides.length); setEditing(false); }}>
+                    <b>+</b><span>Closing slide</span>
                   </button>
                 )}
               </div>
@@ -725,8 +973,56 @@ export default function ContentStudio() {
                 </button>
               </div>
               <textarea className="studio-textarea" aria-label="Caption" value={content.caption} onChange={(e) => setContent({ caption: e.target.value })} />
-              <HashtagInput value={content.hashtags} onChange={(hashtags) => setContent({ hashtags })} />
-              <p className="studio-note">Editable. Saved with the project and used on export.</p>
+              <p className="studio-note">Editable. Saved automatically and used on export.</p>
+
+              <div className="panel-head" style={{ marginTop: 12 }}>
+                <span className="sub-kicker" style={{ margin: 0 }}>Include sources</span>
+                <button type="button" role="switch" aria-checked={sourceOn} aria-label="Include sources in the caption"
+                  className={`switch ${sourceOn ? 'on' : ''}`} disabled={!ws.source_line}
+                  onClick={() => setContent({ caption: withSource(content.caption, ws.source_line, !sourceOn) })} />
+              </div>
+              <p className="studio-note" style={{ marginTop: 0 }}>
+                {ws.source_line ? (sourceOn ? `Adds "${ws.source_line}" to the caption.` : 'Off: the caption does not name the news source.')
+                  : 'This topic did not come from a news article, so there is no source to add.'}
+              </p>
+
+              <span className="sub-kicker">Search keywords</span>
+              {keywords.length > 0 && (
+                <div className="kw-row">
+                  {keywords.map((k) => (
+                    <span key={k} className="kw-chip">
+                      {k}
+                      <button type="button" aria-label={`Remove keyword ${k}`} onClick={() => setKeywords(keywords.filter((x) => x !== k))}>×</button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <form className="row gap-8" style={{ marginTop: 8 }} onSubmit={(e) => { e.preventDefault(); addKeyword(keywordDraft); }}>
+                <input className="studio-input grow" aria-label="Add a keyword" placeholder="e.g. Cardiologist in Pune" value={keywordDraft}
+                  maxLength={60} onChange={(e) => { setKeywordDraft(e.target.value); setKeywordError(''); }} />
+                <button type="submit" className="btn btn-secondary btn-xs" disabled={!keywordDraft.trim() || keywords.length >= MAX_KEYWORDS}>Add</button>
+              </form>
+              {keywordError && <p className="studio-note kw-error" role="alert">{keywordError}</p>}
+              {suggestions.length > 0 && keywords.length < MAX_KEYWORDS && (
+                <div className="kw-row" style={{ marginTop: 8 }}>
+                  {suggestions.map((k) => (
+                    <button key={k} type="button" className="kw-suggest" aria-label={`Add keyword ${k}`} onClick={() => addKeyword(k)}>+ {k}</button>
+                  ))}
+                </div>
+              )}
+              {keywordsChanged && keywords.length > 0 && (
+                <div className="kw-rewrite">
+                  <p className="studio-note" style={{ margin: 0 }}>
+                    Your keywords are on the caption&apos;s last line. Rewrite the caption to work them into its wording too.
+                  </p>
+                  <button type="button" className="btn btn-primary btn-xs" disabled={busy !== null} onClick={regenerateCaption}>
+                    {busy === 'caption' ? 'Writing…' : 'Rewrite caption with these keywords · 4 credits'}
+                  </button>
+                </div>
+              )}
+              <p className="studio-note">
+                Always in English, even in a {language === 'English' ? 'Hindi or Marathi' : language} caption, so people searching Instagram for a doctor near them find this post. Regenerate writes the caption around them.
+              </p>
 
               <span className="sub-kicker">Template</span>
               {layout ? (
@@ -750,7 +1046,7 @@ export default function ContentStudio() {
                   return (
                     <button key={value} type="button" disabled={v.locked || busy === 'variant'}
                       className={`lang-btn ${language === value ? 'on' : ''} ${v.exists ? '' : 'missing'}`}
-                      title={v.locked ? 'PRO plan' : v.exists ? `Edit the ${value} version` : `Create a ${value} version`}
+                      title={v.locked ? 'PRO plan' : v.exists ? `Edit the ${value} version` : `Generate in ${value}`}
                       onClick={() => switchLanguage(value)}>
                       {label}{v.exists || v.locked ? '' : ' +'}
                     </button>
@@ -758,14 +1054,32 @@ export default function ContentStudio() {
                 })}
               </div>
               <p className="studio-note">
-                {busy === 'variant' ? 'Translating…'
+                {busy === 'variant' ? 'Writing…'
                   : ws.variants.some((v) => v.locked) ? 'Hindi and Marathi versions need a PRO plan.'
-                    : 'Each language keeps its own wording; the design is shared.'}
+                    : 'Each language is written natively and keeps its own wording; the design is shared.'}
               </p>
-              {language !== project.language && (
-                <button className="link-btn" style={{ marginTop: 4 }} disabled={busy !== null} onClick={() => (dirty ? toast.error('Save or discard your changes first.') : setConfirmVariant(language))}>
-                  Re-translate from {project.language}
-                </button>
+            </section>
+
+            <section className="studio-panel">
+              <div className="panel-head">
+                <span className="kicker">Closing slide</span>
+                <button type="button" role="switch" aria-checked={showClosing} aria-label="Show the closing slide"
+                  className={`switch ${showClosing ? 'on' : ''}`}
+                  onClick={() => { patchDesign({ closing_slide: !showClosing }); if (onClosing) setActive(slides.length - 1); }} />
+              </div>
+              <p className="studio-note" style={{ marginTop: 0 }}>
+                {showClosing ? 'Ends the carousel with your contact details and a call to action. It isn\'t counted as a slide.' : 'Off: the carousel ends on its last slide.'}
+              </p>
+              {showClosing && (
+                <>
+                  <label className="place-label" htmlFor="closing-cta" style={{ marginTop: 10 }}>Call to action</label>
+                  <input id="closing-cta" className="studio-input" maxLength={MAX_CLOSING_CTA} placeholder={DEFAULT_CLOSING_CTA}
+                    value={design.closing_cta || ''} onChange={(e) => patchDesign({ closing_cta: e.target.value || null })} />
+                  <p className="studio-note">
+                    Name, specialty, clinic, address, phone and reception details come from your profile.{' '}
+                    <Link to="/settings/profile">Edit them in Settings</Link>.
+                  </p>
+                </>
               )}
             </section>
 
@@ -792,27 +1106,29 @@ export default function ContentStudio() {
           <div className="studio-col centre">
             <section className="studio-panel studio-stage">
               <div className="panel-head">
-                <span className="card-title">Slide {index + 1} <span className="slide-count">of {slides.length}</span></span>
+                <span className="card-title">
+                  {onClosing ? 'Closing slide' : <>Slide {index + 1} <span className="slide-count">of {slides.length}</span></>}
+                </span>
                 <button type="button" className="icon-action" aria-label="View full screen" title="See the carousel full screen and swipe through it"
                   onClick={() => { setEditing(false); setPreview(true); }}>
                   <ExpandIcon width={16} height={16} />
                 </button>
                 <button type="button" className="icon-action danger" aria-label="Delete slide"
                   title={layout ? `A ${TEMPLATES[layout]?.name} carousel keeps its ${slides.length} slides` : slides.length <= 1 ? 'A carousel needs at least one slide' : 'Delete slide'}
-                  disabled={slides.length <= 1 || Boolean(layout)} onClick={deleteSlide}>
+                  disabled={slides.length <= 1 || Boolean(layout) || onClosing} onClick={deleteSlide}>
                   <TrashIcon width={16} height={16} />
                 </button>
               </div>
               <div className="canvas-stage">
-                <button type="button" className="stage-arrow prev" aria-label="Previous slide" disabled={index === 0} onClick={() => go(index - 1)}>
+                <button type="button" className="stage-arrow prev" aria-label="Previous slide" disabled={trackIndex === 0} onClick={() => go(trackIndex - 1)}>
                   <ChevronLeftIcon width={18} height={18} strokeWidth={2.2} />
                 </button>
-                <button type="button" className="stage-arrow next" aria-label="Next slide" disabled={index >= slides.length - 1} onClick={() => go(index + 1)}>
+                <button type="button" className="stage-arrow next" aria-label="Next slide" disabled={trackIndex >= total - 1} onClick={() => go(trackIndex + 1)}>
                   <ChevronRightIcon width={18} height={18} strokeWidth={2.2} />
                 </button>
-                <CarouselTrack count={slides.length} index={index} onIndex={go} label="Slides"
-                  swipeIgnore={layout ? '.tpl-edit, .tpl-pic-btn' : editing ? '.slide-canvas' : '.slide-text'}
-                  renderSlide={(i, current) => (layout ? templateSlide(i, current) : current ? (
+                <CarouselTrack count={total} index={trackIndex} onIndex={go} label="Slides"
+                  swipeIgnore={layout ? '.tpl-edit, .tpl-pic-btn, .el-toolbar, .el-box' : editing ? '.slide-canvas' : '.slide-text, .el-toolbar, .el-box'}
+                  renderSlide={(i, current) => (i >= slides.length ? closingSlide : layout ? templateSlide(i, current) : current ? (
                     <SlideCanvas
                       slide={slide}
                       index={index}
@@ -825,13 +1141,21 @@ export default function ContentStudio() {
                       onText={setSlide}
                       onLayout={(layout) => setSlide({ layout })}
                       onEdit={() => setEditing(true)}
+                      {...elementProps(index)}
                     />
                   ) : viewSlide(i))} />
               </div>
-              {layout ? (
+              {onClosing ? (
                 <p className="studio-note studio-stage-note">
-                  {TEMPLATES[layout]?.name} template. Click any text to change it, and click {pictureAspect(layout, index) ? 'the picture' : 'a slide\'s picture'} to regenerate or replace it. Swipe or use the arrows to move between slides.
+                  The closing slide follows the carousel&apos;s colours. Turn it off or change its call to action in the Closing slide panel.
                 </p>
+              ) : layout ? (
+                <>
+                <p className="studio-note studio-stage-note">
+                  {TEMPLATES[layout]?.name} template. Click any text to change it, and click {pictureAspect(layout, index) ? 'the picture' : 'a slide\'s picture'} to regenerate or replace it. Click a design element to move, resize, recolour or hide it. Swipe or use the arrows to move between slides.
+                </p>
+                <HiddenElements elements={slide.elements} onRestore={(elId, el) => setElement(index, elId, el)} />
+                </>
               ) : (<>
               <div className="canvas-toolbar">
                 <span className="kicker">Text</span>
@@ -863,13 +1187,53 @@ export default function ContentStudio() {
                 <button className="btn btn-xs btn-secondary" disabled={!slide.layout} title="Put the text box back to its original place and size" onClick={resetPosition}>Reset</button>
               </div>
               <p className="studio-note studio-stage-note">
-                Drag the text to move it, pull the handles to resize, double-click to edit. Swipe the picture to move between slides.
+                Drag the text to move it, pull the handles to resize, double-click to edit. Click the slide number, footer, line or badges to move, resize, recolour or hide them. Swipe the picture to move between slides.
               </p>
+              <HiddenElements elements={slide.elements} onRestore={(elId, el) => setElement(index, elId, el)} />
               </>)}
             </section>
           </div>
 
           <div className="studio-col">
+            <section className="studio-panel">
+              <span className="kicker">Your colours</span>
+              {brandColours.length || pickedGradients.length ? (
+                <>
+                  {brandColours.length > 0 && (
+                    <div className="swatch-row">
+                      {brandColours.map((hex) => (
+                        <div key={hex}>
+                          <button type="button" className={`swatch wide ${solidOn(hex) ? 'on' : ''}`} style={{ background: hex }}
+                            title={`Fill every slide with ${hex}`} aria-label={`Your colour ${hex}`} aria-pressed={solidOn(hex)}
+                            onClick={() => applyBackground({ kind: 'solid', color: hex })} />
+                          <span className="swatch-label">{hex}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {pickedGradients.length > 0 && (
+                    <>
+                      <span className="sub-kicker">Your gradients</span>
+                      <div className="swatch-row">
+                        {pickedGradients.map((g, i) => (
+                          <button key={`${g.from_color}-${g.to_color}-${g.angle}`} type="button" className={`swatch wide ${same(g, design.background) ? 'on' : ''}`}
+                            style={{ background: backgroundCss(g, kit) }} title={`${g.from_color} to ${g.to_color}`}
+                            aria-label={`Your gradient ${i + 1}`} aria-pressed={same(g, design.background)} onClick={() => applyBackground(g)} />
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  <p className="studio-note">
+                    Picked when you signed up. Click one to fill every slide with it; background photos and the template&apos;s own background step aside.
+                  </p>
+                </>
+              ) : (
+                <p className="studio-note" style={{ marginTop: 0 }}>
+                  You haven&apos;t picked brand colours yet. <Link to="/settings/brand">Add them in Settings</Link>.
+                </p>
+              )}
+            </section>
+
             <Collapsible title="Project details">
               <div className="inspector-row">Background <b>{slidePhoto ? describeSlideBackground(design, slide) : backgroundName}</b></div>
               <div className="inspector-row">Text colour <b>{textIsAuto ? 'Automatic' : design.text_color}</b></div>
@@ -886,34 +1250,17 @@ export default function ContentStudio() {
                 {[['Primary', kit.primary], ['Accent', kit.accent], ['Ink', kit.ink], ['Surface', kit.surface]].map(([name, hex]) => (
                   <div key={name}>
                     <button type="button" className="swatch wide" style={{ background: hex }} title={`Use ${name.toLowerCase()} as the background`}
-                      onClick={() => patchDesign({ background: { kind: 'solid', color: hex } })} />
+                      onClick={() => applyBackground({ kind: 'solid', color: hex })} />
                     <span className="swatch-label">{name}</span>
                   </div>
                 ))}
               </div>
-              {brandColours.length > 0 && (
-                <>
-                  <span className="sub-kicker">Your brand colours</span>
-                  <div className="swatch-row">
-                    {brandColours.map((hex) => (
-                      <button key={hex} type="button" title={hex} aria-label={`Brand colour ${hex}`}
-                        className={`swatch ${design.background.kind === 'solid' && design.background.color === hex ? 'on' : ''}`}
-                        style={{ background: hex }} onClick={() => patchDesign({ background: { kind: 'solid', color: hex } })} />
-                    ))}
-                  </div>
-                </>
-              )}
 
               <span className="sub-kicker">Background gradient</span>
               <div className="swatch-row">
                 <button type="button" title="Your brand gradient" aria-label="Your brand gradient"
                   className={`swatch wide ${same(brandBackground, design.background) ? 'on' : ''}`}
-                  style={{ background: backgroundCss(brandBackground, kit) }} onClick={() => patchDesign({ background: brandBackground })} />
-                {brandGradients.map((g, i) => (
-                  <button key={`${g.from_color}-${g.to_color}-${g.angle}`} type="button" title={`Your brand gradient ${i + 2}`}
-                    aria-label={`Your brand gradient ${i + 2}`} className={`swatch wide ${same(g, design.background) ? 'on' : ''}`}
-                    style={{ background: backgroundCss(g, kit) }} onClick={() => patchDesign({ background: g })} />
-                ))}
+                  style={{ background: backgroundCss(brandBackground, kit) }} onClick={() => applyBackground(brandBackground)} />
                 {GRADIENT_PRESETS.map((preset) => (
                   <button
                     key={preset.name}
@@ -921,7 +1268,7 @@ export default function ContentStudio() {
                     title={preset.name}
                     className={`swatch wide ${preset.background.kind === 'template' ? 'template' : ''} ${same(preset.background, design.background) ? 'on' : ''}`}
                     style={preset.background.kind === 'template' ? undefined : { background: backgroundCss(preset.background, kit) }}
-                    onClick={() => patchDesign({ background: preset.background })}
+                    onClick={() => (preset.background.kind === 'template' ? patchDesign({ background: preset.background }) : applyBackground(preset.background))}
                   />
                 ))}
               </div>
@@ -932,7 +1279,7 @@ export default function ContentStudio() {
                   onKeyDown={(e) => { if (e.key === 'ArrowRight') setHue((h) => (h + 5) % 360); if (e.key === 'ArrowLeft') setHue((h) => (h + 355) % 360); }} />
                 <div className="grow">
                   <div className="hue-preview" style={{ background: backgroundCss(gradientFromHue, kit) }} />
-                  <button className="btn btn-secondary btn-xs btn-block" style={{ marginTop: 8 }} onClick={() => patchDesign({ background: gradientFromHue })}>
+                  <button className="btn btn-secondary btn-xs btn-block" style={{ marginTop: 8 }} onClick={() => applyBackground(gradientFromHue)}>
                     Apply this gradient
                   </button>
                   <p className="studio-note">Click the wheel to set the hue.</p>
@@ -944,7 +1291,7 @@ export default function ContentStudio() {
                 {BACKGROUND_COLOURS.map((hex) => (
                   <button key={hex} type="button" title={hex} aria-label={`Background ${hex}`}
                     className={`swatch ${design.background.kind === 'solid' && design.background.color === hex ? 'on' : ''}`}
-                    style={{ background: hex }} onClick={() => patchDesign({ background: { kind: 'solid', color: hex } })} />
+                    style={{ background: hex }} onClick={() => applyBackground({ kind: 'solid', color: hex })} />
                 ))}
               </div>
 
@@ -1050,8 +1397,7 @@ export default function ContentStudio() {
         </div>
       </div>
 
-      {busy === 'save' && <Loader overlay label="Saving to your project…" />}
-      {preview && <CarouselFullscreen count={slides.length} startIndex={index} renderSlide={viewSlide} onClose={() => setPreview(false)} />}
+      {preview && <CarouselFullscreen count={total} startIndex={trackIndex} renderSlide={viewSlide} onClose={() => setPreview(false)} />}
       {pictureMenu !== null && (
         <Dialog onClose={() => setPictureMenu(null)} label="Slide picture">
           <span className="kicker kicker-brand">Slide {pictureMenu + 1}</span>
@@ -1075,23 +1421,20 @@ export default function ContentStudio() {
       )}
       {busy === 'picture' && <Loader overlay label="Making the picture…" sub="Only this slide's picture changes. This can take a few seconds." />}
       {busy === 'backgrounds' && <Loader overlay label="Designing new backgrounds…" sub="Your words stay as they are. This can take up to a minute." />}
-      {busy === 'variant' && <Loader overlay label="Translating your carousel…" sub="Keeping the design, rewriting the words. This can take a few seconds." />}
+      {busy === 'variant' && <Loader overlay label={`Writing your carousel in ${variantTarget}…`} sub="Keeping the design, writing the words natively in this language. This can take a few seconds." />}
       {busy === 'caption' && <Loader overlay label="Writing a new caption…" />}
       {busy === 'photo' && <Loader overlay label="Updating background images…" />}
 
       {confirmVariant && (
-        <Dialog onClose={() => setConfirmVariant(null)} label="Create language version">
+        <Dialog onClose={() => setConfirmVariant(null)} label="Generate a language version">
           <span className="kicker kicker-brand">{LANGUAGE_LABEL[confirmVariant]}</span>
-          <h3 className="dialog-title">
-            {variant(confirmVariant).exists ? `Re-translate the ${confirmVariant} version?` : `Create a ${confirmVariant} version?`}
-          </h3>
+          <h3 className="dialog-title">Generate in {confirmVariant}?</h3>
           <p className="body mt-8">
-            DoCore translates the {project.language} slides and caption into {confirmVariant}, keeping the design and
-            images. It uses 4 AI credits.
-            {variant(confirmVariant).exists ? ` This replaces any edits made to the ${confirmVariant} version.` : ''}
+            DoCore writes the slides and caption natively in {confirmVariant}, on the same topic and with the same
+            design, layout and images as the {project.language} version. It uses 4 AI credits.
           </p>
           <button className="btn btn-primary btn-block btn-md mt-16" onClick={() => createVariant(confirmVariant)}>
-            {variant(confirmVariant).exists ? 'Re-translate' : 'Create version'}
+            Generate in {confirmVariant}
           </button>
           <button className="btn btn-ghost btn-block" onClick={() => setConfirmVariant(null)}>Cancel</button>
         </Dialog>

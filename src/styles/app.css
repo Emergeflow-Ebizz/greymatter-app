@@ -215,14 +215,10 @@
 .pill { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border-radius: 999px; font: 700 11px var(--body); color: var(--muted); background: var(--divider); white-space: nowrap; }
 .pill-in-review, .pill-planned, .pill-count, .pill-plan { color: var(--primary); background: var(--blue-50); }
 .pill-generating { color: var(--warn); background: var(--warn-bg); }
+.pill-awaiting-approval { color: var(--warn-ink); background: var(--warn-bg); }
 .pill-approved, .pill-accepted, .pill-growth { color: var(--green-ink); background: var(--green-50); }
 .pill-exported { color: var(--ink-3); background: var(--line); }
 .pill-today { padding: 3px 7px; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--primary); background: var(--blue-50); }
-.ink-planned, .ink-in-review { color: var(--primary); }
-.ink-accepted, .ink-approved { color: var(--green-ink); }
-.ink-suggested, .ink-draft { color: var(--muted); }
-.ink-generating { color: var(--warn); }
-.ink-exported { color: var(--ink-3); }
 
 .chip {
   flex: none; height: 40px; padding: 0 14px; border: 1px solid var(--line-input); border-radius: 999px;
@@ -233,6 +229,7 @@
 .chip.locked { opacity: .55; }
 .tag { padding: 4px 8px; border-radius: 6px; background: var(--divider); font: 600 11.5px var(--body); color: var(--ink-3); }
 .tag-muted { color: var(--subtle); }
+.tag-left { background: var(--blue-50); color: var(--primary); }
 .tab-sq {
   height: 36px; padding: 0 13px; border: 1px solid var(--line-input); border-radius: 8px; background: var(--white);
   color: var(--ink-3); font: 600 12.5px var(--body); cursor: pointer;
@@ -285,13 +282,6 @@
 .hero-name { font: 600 22px/1.25 var(--display); letter-spacing: -.01em; margin-top: 2px; }
 .hero-chips { display: flex; gap: 8px; margin-top: 12px; }
 .hero-chip { padding: 5px 10px; border-radius: 999px; background: rgba(255, 255, 255, .16); font: 600 12px var(--body); }
-.week-row {
-  display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 0; border: 0; border-top: 1px solid var(--divider);
-  background: none; text-align: left; cursor: pointer;
-}
-.week-day { flex: none; width: 42px; font: 700 12px var(--body); color: var(--primary); }
-.week-topic { flex: 1; min-width: 0; font: 500 14px var(--body); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.week-status { flex: none; font: 600 11.5px var(--body); }
 .suggest { padding: 16px; border-radius: 14px; background: var(--green-50); border: 1px solid var(--green-100); }
 .tile {
   display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; margin-top: 8px; border: 1px solid var(--line);
@@ -373,7 +363,6 @@
 .image-grid img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); background: var(--divider); }
 .caption-text { margin: 7px 0 0; font: 400 14px/1.65 var(--body); color: var(--ink-2); white-space: pre-line; }
 .hashtags { margin: 7px 0 0; font: 500 12.5px/1.6 var(--body); color: var(--primary); }
-.strategy { margin-top: 8px; font: 400 14px/1.65 var(--body); color: var(--ink-2); white-space: pre-line; }
 
 /* Settings */
 .setting-row {
@@ -439,6 +428,17 @@ button.setting-row:hover { background: var(--canvas); }
 .trend-topic { font: 600 14px/1.35 var(--body); color: var(--ink); }
 .trend-genre { font: 500 11.5px var(--body); color: var(--subtle); }
 .trend-desc { margin: 2px 0 3px; font: 400 12.5px/1.45 var(--body); color: var(--ink-3); }
+.trend-row.on { border-color: var(--primary); background: var(--blue-50); box-shadow: 0 0 0 1px var(--primary) inset; }
+.trend-row:disabled { cursor: progress; }
+.trend-check {
+  flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1.6px solid var(--line-strong);
+  display: flex; align-items: center; justify-content: center; color: var(--white); background: var(--white);
+}
+.trend-row.added .trend-check { border-color: var(--green-ink); background: var(--green-ink); }
+.trend-row.on .trend-check { border-color: var(--primary); background: var(--primary); }
+.trend-added { margin-top: 3px; font: 700 11.5px var(--body); color: var(--green-ink); }
+.pill-hot { margin-left: 7px; padding: 2px 8px; vertical-align: 1px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--warn-ink); background: var(--warn-bg); border: 1px solid var(--warn); }
+.dialog-foot { flex: none; padding-top: 12px; margin-top: 4px; border-top: 1px solid var(--divider); }
 .notif {
   display: flex; gap: 11px; padding: 13px; border: 1px solid var(--line); border-radius: 11px; background: var(--white);
   text-align: left; cursor: pointer; width: 100%;
@@ -515,7 +515,6 @@ button.setting-row:hover { background: var(--canvas); }
 .bg-choice-swatch { flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--line); }
 
 /* Create: the ideas step. */
-.idea-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
 .idea-card {
   display: flex; gap: 12px; width: 100%; padding: 14px 15px; text-align: left; cursor: pointer;
   border: 1px solid var(--line); border-radius: 12px; background: var(--white); color: var(--ink);
@@ -542,10 +541,10 @@ button.setting-row:hover { background: var(--canvas); }
 
 /* Weekly plan: a trending topic's 7-day series, and the part of it in next week. */
 .pill-series { background: var(--blue-50); color: var(--primary); border: 1px solid var(--blue-200); }
-.next-week { margin-top: 6px; }
-.next-week-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--divider); }
-.next-week-row .day-name { flex: none; width: 92px; }
-.next-week-topic { flex: 1; min-width: 0; font: 600 14px/1.4 var(--body); color: var(--ink); }
+/* Where next week starts in the weekly plan: the days after it are next week's. */
+.week-divider { display: flex; align-items: center; gap: 12px; margin: 22px 0 12px; }
+.week-divider::before, .week-divider::after { content: ''; flex: 1; height: 1px; background: var(--divider); }
+.week-divider span { font: 700 11px/1 var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .idea-refined { font: 500 12px/1.45 var(--body); color: var(--primary); }
 
 /* Create page: the video length slider. */
@@ -557,3 +556,56 @@ button.setting-row:hover { background: var(--canvas); }
 .duration-range::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--white); border: 2px solid var(--primary); }
 .duration-range:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
 .duration-scale { display: flex; justify-content: space-between; font: 500 11.5px var(--body); color: var(--muted); }
+
+/* Doctor approval: the project page's send / awaiting cards, a doctor's change request, and
+   the approval dialog's project list. */
+.approval-card { border-color: var(--blue-200); background: var(--white); }
+.callout-changes { padding: 13px 14px; border-radius: 12px; border: 1px solid var(--warn); background: var(--warn-bg); }
+.callout-changes .kicker { color: var(--warn-ink); }
+.callout-changes .body { color: var(--warn-ink); white-space: pre-line; }
+.approval-list { margin: 10px 0 0; padding: 10px 12px 10px 28px; border-radius: 10px; background: var(--canvas); font: 600 13px/1.6 var(--body); color: var(--ink-2); }
+.dialog > form { min-height: 0; overflow-y: auto; }
+
+/* Create: one idea at a time, with Previous and Next. */
+@keyframes ideaIn { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+.idea-deck { margin-top: 14px; }
+.idea-top { position: relative; z-index: 2; cursor: default; animation: ideaIn .28s var(--ease); }
+.idea-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.idea-count { font: 600 12px var(--body); color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .idea-top { animation: none; } }
+
+/* Projects: choosing In Review projects to send for approval together. */
+.select-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); }
+.project-card.selectable { transition: border-color .15s, background .15s; }
+.project-card.on { border-color: var(--primary); background: var(--blue-50); box-shadow: 0 0 0 1px var(--primary) inset; }
+.project-card.dimmed { opacity: .5; cursor: default; }
+.project-check { margin-top: 0; }
+.project-card.on .project-check { border-color: var(--primary); background: var(--primary); }
+
+/* Projects: choosing In Review projects to send for approval together. */
+.select-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); }
+.project-card.on { border-color: var(--primary); background: var(--blue-50); box-shadow: 0 0 0 1px var(--primary) inset; }
+.project-card.dimmed { opacity: .5; cursor: default; }
+.project-check { margin-top: 0; }
+.project-card.on .project-check { border-color: var(--primary); background: var(--primary); }
+
+/* The public review page behind an approval email (ReviewApproval): no app chrome. */
+.review-page { min-height: 100vh; background: var(--canvas); overflow-y: auto; }
+.review-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 24px;
+  background: var(--white); border-bottom: 1px solid var(--line);
+}
+.review-brand { height: 22px; width: auto; display: block; }
+.review-main { max-width: 860px; margin: 0 auto; padding: 24px 24px 48px; display: flex; flex-direction: column; gap: 14px; animation: fadeUp .24s var(--ease); }
+.review-intro { padding: 4px 2px; }
+.review-title { margin: 8px 0 0; font: 700 26px/1.2 var(--display); letter-spacing: -.02em; color: var(--ink); }
+.review-item { padding: 18px; }
+.review-decide { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--divider); }
+.review-decide .toggle-tile { font-size: 13.5px; padding: 13px 8px; }
+.review-decide .toggle-tile.changes { border-color: var(--warn); background: var(--warn-bg); color: var(--warn-ink); }
+.review-submit { display: flex; flex-direction: column; gap: 10px; }
+.review-problem { max-width: 520px; margin: 40px auto 0; text-align: center; }
+.review-done { text-align: center; font-weight: 600; }
+@media (max-width: 600px) {
+  .review-head, .review-main { padding-left: 16px; padding-right: 16px; }
+}

@@ -4,11 +4,11 @@ import Layout from './Layout';
 import Dialog from './Dialog';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { plansApi, projectsApi, settingsApi, templatesApi } from '../api';
+import { plansApi, projectsApi, settingsApi, studioApi, templatesApi } from '../api';
 import { errorMessage } from '../api/client';
 import {
-  AUDIENCES, CONTENT_TYPES, LANGUAGES, TONES, VIDEO_SECONDS, contentTypeLabel, contentTypesLabel, contentTypesOutput,
-  durationLabel, makesVideoScript,
+  AUDIENCES, CAROUSEL_SLIDES, CONTENT_TYPES, LANGUAGES, TONES, VIDEO_SECONDS, contentTypeLabel, contentTypesLabel, contentTypesOutput,
+  durationLabel, makesCarousel, makesVideoScript,
 } from '../lib/format';
 import Loader from './Loader';
 import { ChevronRightIcon, CloseIcon, ImageIcon } from './Icons';
@@ -61,21 +61,30 @@ function RefineDialog({ idea, initial, onSubmit, onClose }) {
   );
 }
 
-function IdeaList({ ideas, picked, onPick, refined = {} }) {
+// One idea at a time: the one shown is the pick, in full. Next idea brings the next one up,
+// Previous the one before; the others aren't drawn.
+function IdeaStack({ ideas, picked, onPick, refined = {} }) {
+  const idea = ideas[picked];
+  const rest = ideas.length - 1;
+  const next = (picked + 1) % ideas.length;
   return (
-    <div className="idea-list" role="radiogroup" aria-label="Ideas">
-      {ideas.map((idea, i) => (
-        <button key={`${idea.title}-${i}`} type="button" role="radio" aria-checked={picked === i}
-          className={`idea-card ${picked === i ? 'on' : ''}`} onClick={() => onPick(i)}>
-          <span className="idea-num">{i + 1}</span>
-          <span className="idea-text">
-            <span className="idea-title">{idea.title}</span>
-            <span className="idea-hook">“{idea.hook}”</span>
-            <span className="idea-plan">{idea.plan}</span>
-            {refined[i] && <span className="idea-refined">Refined with: “{refined[i]}”</span>}
-          </span>
-        </button>
-      ))}
+    <div className="idea-deck">
+      <div key={picked} className="idea-card on idea-top" aria-live="polite" aria-label={`Idea ${picked + 1} of ${ideas.length}`}>
+        <span className="idea-num">{picked + 1}</span>
+        <span className="idea-text">
+          <span className="idea-title">{idea.title}</span>
+          <span className="idea-hook">“{idea.hook}”</span>
+          <span className="idea-plan">{idea.plan}</span>
+          {refined[picked] && <span className="idea-refined">Refined with: “{refined[picked]}”</span>}
+        </span>
+      </div>
+      {rest > 0 && (
+        <div className="idea-nav">
+          <button type="button" className="link-btn" onClick={() => onPick((picked + ideas.length - 1) % ideas.length)}>Previous</button>
+          <span className="idea-count">Idea {picked + 1} of {ideas.length}</span>
+          <button type="button" className="link-btn" onClick={() => onPick(next)}>Next idea</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -136,9 +145,11 @@ function TemplatesDialog({ templates, contentType, selectedId, onPick, onClose }
 export default function Create() {
   const navigate = useNavigate();
   const toast = useToast();
-  const { state } = useLocation();
+  const location = useLocation();
+  const { state } = location;
   const { user } = useAuth();
-  const isFree = user?.plan_tier === 'FREE';
+  // During the beta every feature is open, with no limits.
+  const isFree = !user?.beta && user?.plan_tier === 'FREE';
 
   const [form, setForm] = useState({
     topic: state?.topic || '',
@@ -150,31 +161,117 @@ export default function Create() {
     template_id: null,
     // How long the video script runs; sent only when a video script is being made.
     video_seconds: VIDEO_SECONDS.default,
+    // How many slides the carousel has (the closing contact slide isn't counted).
+    slide_count: CAROUSEL_SLIDES.default,
   });
   const [templates, setTemplates] = useState([]);
   const [usage, setUsage] = useState(null);
   const [images, setImages] = useState([]);
   const [overlay, setOverlay] = useState(null);
-  // false, or what's running: 'ideas' | 'refine' | 'accept'.
+  // false, or what's running: 'ideas' | 'refine' | 'accept' | 'generate' | 'studio'.
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  // The ideas step: five ideas for the form's choices; one is accepted to create the project.
+  // The ideas step: five ideas for the form's choices; the one on top is picked to create the project.
   const [ideas, setIdeas] = useState(null);
   const [picked, setPicked] = useState(0);
   // What each refined idea was refined with, by its place in the list.
   const [refined, setRefined] = useState({});
+  // The weekly-plan day the topic came from, if any (kept in the saved draft too).
+  const [dayId, setDayId] = useState(state?.dayId ?? null);
+
+  // The page is saved as a Draft project as the doctor goes (once there is a topic), so it
+  // can be reopened from Projects where they left it: /create?draft=<id>.
+  const openedDraft = useRef(Number(new URLSearchParams(location.search).get('draft')) || null).current;
+  const [restoring, setRestoring] = useState(Boolean(openedDraft));
+  const draftId = useRef(openedDraft);
+  const draftMade = useRef(false); // the project was made from it: stop saving
+  const saving = useRef(Promise.resolve());
+  const latest = useRef(null);
+  latest.current = { form, ideas, picked, refined, dayId, location };
 
   useEffect(() => {
     templatesApi.list().then(setTemplates).catch(() => {});
     plansApi.usage().then(setUsage).catch(() => {});
+    if (openedDraft) return; // a reopened draft keeps its own choices
     settingsApi.get()
       .then((s) => setForm((f) => ({
         ...f,
-        content_types: CONTENT_TYPES.some((t) => t.value === s.default_content_type) ? [s.default_content_type] : f.content_types,
+        content_types: s.default_content_type !== 'All' && CONTENT_TYPES.some((t) => t.value === s.default_content_type) ? [s.default_content_type] : f.content_types,
         tone: TONES.includes(s.default_tone) ? s.default_tone : f.tone,
+        // The language picked last time (saved when ideas are made).
+        language: LANGUAGES.some((l) => l.value === s.default_language) ? s.default_language : f.language,
       })))
       .catch(() => {});
-  }, []);
+  }, [openedDraft]);
+
+  // Reopening a draft: its choices, and its ideas when it was left on the ideas step.
+  useEffect(() => {
+    if (!openedDraft) return;
+    projectsApi.get(openedDraft)
+      .then((p) => {
+        const saved = p.draft_state;
+        if (!saved) {
+          navigate(`/projects/${p.id}`, { replace: true }); // made since: open the project
+          return;
+        }
+        setForm((f) => ({ ...f, ...saved.form }));
+        setDayId(saved.day_id ?? null);
+        if (saved.step === 'ideas' && saved.ideas?.length) {
+          setIdeas(saved.ideas);
+          setPicked(Math.min(saved.picked || 0, saved.ideas.length - 1));
+          setRefined(saved.refined || {});
+          navigate(`/create?draft=${p.id}`, { state: { ideasStep: true } });
+        }
+      })
+      .catch((err) => setError(errorMessage(err)))
+      .finally(() => setRestoring(false));
+  }, [openedDraft, navigate]);
+
+  // Saves the page as it is now, one save at a time; never gets in the doctor's way.
+  const saveDraft = () => {
+    saving.current = saving.current.then(async () => {
+      const { form: f, ideas: shown, picked: index, refined: notes, dayId: day, location: here } = latest.current;
+      if (draftMade.current || !f.topic.trim()) return;
+      const state = { form: f, day_id: day, ...(shown ? { ideas: shown, picked: index, refined: notes } : {}) };
+      try {
+        const saved = await projectsApi.saveDraft(draftId.current, {
+          step: shown ? 'ideas' : 'details', topic: f.topic, content_types: f.content_types, language: f.language,
+          audience: f.audience, tone: f.tone, state,
+        });
+        if (!draftId.current) {
+          draftId.current = saved.id;
+          // The address now opens this draft, so a refresh comes back to it.
+          navigate(`${here.pathname}?draft=${saved.id}`, { replace: true, state: here.state });
+        }
+      } catch {
+        // Saving is a convenience: the doctor carries on either way.
+      }
+    });
+    return saving.current;
+  };
+  const saveDraftRef = useRef(saveDraft);
+  saveDraftRef.current = saveDraft;
+  useEffect(() => {
+    if (restoring || !form.topic.trim()) return undefined;
+    const timer = setTimeout(() => saveDraftRef.current(), 800);
+    return () => clearTimeout(timer);
+  }, [form, ideas, picked, refined, restoring]);
+
+  // The ideas step is its own history entry (state.ideasStep), so Back - the browser's or the
+  // page's - returns to the choices with the form as it was, instead of leaving Create.
+  useEffect(() => {
+    if (!state?.ideasStep) setIdeas(null);
+  }, [state]);
+  const showIdeas = (next) => {
+    setIdeas(next);
+    navigate(location.pathname + location.search, { state: { ...state, ideasStep: true }, replace: Boolean(state?.ideasStep) });
+  };
+  const leaveIdeas = () => (state?.ideasStep ? navigate(-1) : setIdeas(null));
+  const back = () => {
+    if (ideas) leaveIdeas();
+    else if (location.key !== 'default') navigate(-1);
+    else navigate('/home');
+  };
 
   // Revoke preview URLs only when leaving the page; the list is still shown until then.
   const imagesRef = useRef(images);
@@ -183,7 +280,7 @@ export default function Create() {
 
   const set = (field, value) => setForm((f) => ({ ...f, [field]: value }));
   const template = templates.find((t) => t.id === form.template_id);
-  const creditsMaxed = usage && usage.credits_used >= usage.credits_limit;
+  const creditsMaxed = usage && !usage.beta && usage.credits_used >= usage.credits_limit;
 
   // A template designs the carousel, so it also stays with "All" (which includes one).
   // A template designs one kind of content: it stays while that kind (or "All") is chosen.
@@ -245,8 +342,10 @@ export default function Create() {
   };
 
   const choices = () => ({
-    ...form, topic: form.topic.trim(), weekly_plan_day_id: state?.dayId ?? null,
+    ...form, topic: form.topic.trim(), weekly_plan_day_id: dayId,
     video_seconds: makesVideoScript(form.content_types) ? form.video_seconds : null,
+    // A designed template has its own four slides.
+    slide_count: makesCarousel(form.content_types) && !template?.layout ? form.slide_count : null,
   });
   const failed = (err) => {
     // 403 = language or template above the doctor's plan.
@@ -260,7 +359,7 @@ export default function Create() {
     setError('');
     try {
       const { ideas: next } = await projectsApi.ideas({ ...choices(), details: '', previous: [] });
-      setIdeas(next);
+      showIdeas(next);
       setPicked(0);
       setRefined({});
     } catch (err) {
@@ -300,35 +399,69 @@ export default function Create() {
     }
   };
 
+  // "Select idea & generate content": the project is created from the idea on top, its
+  // reference images uploaded, and its content generated, in one go. A carousel then opens
+  // in the Content Studio (where this session may use it), anything else on its project page.
   const accept = async () => {
     const idea = ideas[picked];
     setBusy('accept');
     setError('');
+    let project;
     try {
+      await saveDraft(); // so the saved draft becomes this project
       const { topic, ...rest } = choices();
-      const project = await projectsApi.create({ ...rest, topic, name: topic, idea });
-      // The draft exists now, so an upload failure must not look like the whole thing
-      // failed - say which images didn't make it and still open the draft.
-      const failures = await uploadImages(project.id);
-      if (failures.length) {
-        toast.error(
-          `Draft created, but ${failures.length} of ${images.length} reference image${images.length === 1 ? '' : 's'} `
-            + `failed to upload (${failures.join('; ')}). Assets will be generated without ${failures.length === 1 ? 'it' : 'them'}.`
-        );
-      } else {
-        toast(images.length
-          ? `Idea accepted with ${images.length} reference image${images.length === 1 ? '' : 's'}. Approve the strategy to generate assets.`
-          : 'Idea accepted. Approve the strategy to generate assets.');
-      }
-      navigate(`/projects/${project.id}`);
+      project = await projectsApi.create({ ...rest, topic, name: topic, idea, draft_id: draftId.current });
+      draftMade.current = true;
     } catch (err) {
       failed(err);
       setBusy(false);
+      return;
     }
+    // The draft exists now, so a later failure opens it with the error rather than losing it.
+    const failures = await uploadImages(project.id);
+    if (failures.length) {
+      toast.error(
+        `${failures.length} of ${images.length} reference image${images.length === 1 ? '' : 's'} `
+          + `failed to upload (${failures.join('; ')}). The content is made without ${failures.length === 1 ? 'it' : 'them'}.`
+      );
+    }
+    setBusy('generate');
+    try {
+      await projectsApi.approveStrategy(project.id);
+    } catch (err) {
+      toast.error(`Your project is saved, but generating its content failed: ${errorMessage(err)}`);
+      navigate(`/projects/${project.id}`, { replace: true });
+      return;
+    }
+    const types = form.content_types;
+    if (types.includes('Carousel') || types.includes('All')) {
+      setBusy('studio');
+      try {
+        const access = await studioApi.access();
+        if (access.available) {
+          if (!failures.length) toast('Content generated. Design your carousel here.');
+          // replace: the used ideas step gives way, so Back from here lands on the choices.
+          navigate(`/projects/${project.id}/studio`, { replace: true });
+          return;
+        }
+      } catch {
+        // No studio here: the project page shows the carousel just the same.
+      }
+    }
+    if (!failures.length) toast('Content generated.');
+    navigate(`/projects/${project.id}`, { replace: true });
   };
 
+  if (restoring) {
+    return (
+      <Layout kicker="AI ideation" title="Create content" onBack={back}>
+        <Loader label="Opening your draft…" />
+      </Layout>
+    );
+  }
+
   return (
-    <Layout kicker="AI ideation" title="Create content">
+    <Layout kicker="AI ideation" title="Create content" onBack={back}>
       {ideas ? (
         <section className="card">
           <div className="card-head">
@@ -336,17 +469,18 @@ export default function Create() {
               <span className="kicker kicker-brand">Ideas</span>
               <h2 className="card-title mt-4">Pick the idea to build on</h2>
             </div>
-            <button type="button" className="btn btn-xs btn-ghost" disabled={Boolean(busy)} onClick={() => setIdeas(null)}>Change choices</button>
+            <button type="button" className="btn btn-xs btn-ghost" disabled={Boolean(busy)} onClick={leaveIdeas}>Change choices</button>
           </div>
           <p className="fine mt-6">
             {form.topic.trim()} · {contentTypesLabel(form.content_types)}
+            {makesCarousel(form.content_types) && !template?.layout ? ` (${form.slide_count} slides)` : ''}
             {makesVideoScript(form.content_types) ? ` (${durationLabel(form.video_seconds)} video)` : ''} · {form.language} · {form.audience} · {form.tone}
           </p>
-          <IdeaList ideas={ideas} picked={picked} onPick={setPicked} refined={refined} />
+          <IdeaStack ideas={ideas} picked={picked} onPick={setPicked} refined={refined} />
           {error && <div className="banner banner-error mt-12">{error}</div>}
           <div className="idea-actions">
             <button type="button" className="btn btn-secondary btn-lg" disabled={Boolean(busy)} onClick={() => setOverlay('refine')}>Refine</button>
-            <button type="button" className="btn btn-primary btn-lg" disabled={Boolean(busy) || !ideas[picked]} onClick={accept}>Accept idea</button>
+            <button type="button" className="btn btn-primary btn-lg" disabled={Boolean(busy) || !ideas[picked]} onClick={accept}>Select idea &amp; generate content</button>
           </div>
         </section>
       ) : (
@@ -372,7 +506,8 @@ export default function Create() {
         <div>
           <span className="label label-chips">Content type</span>
           <div className="row gap-8 wrap">
-            {CONTENT_TYPES.map((t) => (
+            {/* Every type can be picked together, so there's no separate "All". */}
+            {CONTENT_TYPES.filter((t) => t.value !== 'All').map((t) => (
               <button
                 type="button"
                 key={t.value}
@@ -384,7 +519,7 @@ export default function Create() {
               </button>
             ))}
           </div>
-          <p className="note">{contentTypesOutput(form.content_types)} Pick as many types as you like, or All.</p>
+          <p className="note">{contentTypesOutput(form.content_types)} Pick as many types as you like.</p>
         </div>
 
         {makesVideoScript(form.content_types) && (
@@ -412,6 +547,37 @@ export default function Create() {
             <p className="note">The video script is written to run this long when spoken at a calm pace.</p>
           </div>
         )}
+
+        {makesCarousel(form.content_types) && (template?.layout ? (
+          <div>
+            <span className="label">Carousel slides</span>
+            <p className="note">{template.name} always has its 4 designed slides, plus your contact slide at the end.</p>
+          </div>
+        ) : (
+          <div>
+            <div className="duration-head">
+              <label className="label" htmlFor="slide-count">Carousel slides</label>
+              <span className="duration-value">{form.slide_count} slides</span>
+            </div>
+            <input
+              id="slide-count"
+              type="range"
+              className="duration-range"
+              min={CAROUSEL_SLIDES.min}
+              max={CAROUSEL_SLIDES.max}
+              step={1}
+              value={form.slide_count}
+              onChange={(e) => set('slide_count', Number(e.target.value))}
+              aria-valuetext={`${form.slide_count} slides`}
+              style={{ '--fill': `${((form.slide_count - CAROUSEL_SLIDES.min) / (CAROUSEL_SLIDES.max - CAROUSEL_SLIDES.min)) * 100}%` }}
+            />
+            <div className="duration-scale" aria-hidden="true">
+              <span>{CAROUSEL_SLIDES.min}</span>
+              <span>{CAROUSEL_SLIDES.max}</span>
+            </div>
+            <p className="note">Your contact details slide is added at the end on top of these and isn&apos;t counted.</p>
+          </div>
+        ))}
 
         <div>
           <span className="label label-chips">Language</span>
@@ -489,7 +655,9 @@ export default function Create() {
         <Loader overlay {...{
           ideas: { label: `Drafting ideas for ${form.topic.trim() || 'your topic'}…`, sub: 'Five different angles to choose from. This can take a few seconds.' },
           refine: { label: 'Refining this idea…', sub: 'Only the idea you picked changes, following your description.' },
-          accept: { label: 'Setting up your project…', sub: 'Saving the idea as your content strategy.' },
+          accept: { label: 'Setting up your project…', sub: 'Saving the idea and your reference images.' },
+          generate: { label: 'Creating your content…', sub: 'Writing the copy and designing the images. This can take up to a minute.' },
+          studio: { label: 'Opening the Content Studio…' },
         }[busy]} />
       )}
       {overlay === 'refine' && ideas?.[picked] && (

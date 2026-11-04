@@ -6,7 +6,8 @@ import {
   scrimColor, slideTextColor, textBox, textWeights,
 } from './studioDesign';
 import { bodyFamily, ensureDesignFonts, fontStack } from './studioFonts';
-import { templateCanvases } from './templateExport';
+import { closingCanvas, templateCanvases } from './templateExport';
+import { closingOn } from '../components/ClosingSlide';
 
 // Fetches a fresh CORS copy and draws it from a local blob, so the canvas stays exportable.
 // `no-store` matters: the <img> tags on the page cache the same URL without CORS headers,
@@ -157,6 +158,24 @@ function drawContinuity(ctx, { index, count, w, h, m, color, accent }) {
   ctx.restore();
 }
 
+// Draws one design element with the slide's override for it (the studio's `elements`, as
+// Movable applies them on screen): moved by dx/dy percent of the canvas, scaled about its own
+// centre, hidden, recoloured or re-worded. `box` is where it sits unmoved.
+function drawElement(ctx, el, box, w, h, draw) {
+  if (el?.hidden) return;
+  ctx.save();
+  if (el) {
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+    const s = el.scale ?? 1;
+    ctx.translate(((el.dx || 0) / 100) * w + cx, ((el.dy || 0) / 100) * h + cy);
+    ctx.scale(s, s);
+    ctx.translate(-cx, -cy);
+  }
+  draw(el?.color || null);
+  ctx.restore();
+}
+
 // One slide (or a post: a single slide over its photo) as a 1080x1350 canvas. `photo` is the
 // loaded image behind it, if any; `count` is the carousel's length, as on SlideCanvas.
 function drawSlide({ slide, index, count = 1, design, kit, brand, images, photo, kicker = true }) {
@@ -168,6 +187,7 @@ function drawSlide({ slide, index, count = 1, design, kit, brand, images, photo,
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   const color = slideTextColor(design, kit, photo ? slide : { ...slide, background_image: null });
+  const elements = slide.elements || {};
 
   // A gradient runs across the whole carousel: draw the wide strip, shifted to this slide.
   ctx.save();
@@ -184,16 +204,24 @@ function drawSlide({ slide, index, count = 1, design, kit, brand, images, photo,
     ctx.fillStyle = overlayColor(slide.background_image);
     ctx.fillRect(0, 0, w, h);
   }
-  drawContinuity(ctx, { index, count, w, h, m, color, accent: kit.accent });
+  drawElement(ctx, elements.flow, { x: 0, y: 0, w, h }, w, h, (over) => drawContinuity(ctx, {
+    index, count, w, h, m, color: over || color, accent: over || kit.accent,
+  }));
 
-  ctx.fillStyle = color;
-  ctx.globalAlpha = 0.75;
   ctx.font = `700 ${m.kicker}px Manrope, sans-serif`;
   ctx.textBaseline = 'top';
   const kickerCorner = kicker && ['tl', 'tr'].find((c) => c !== design.logo_position && c !== design.photo_position);
   if (kickerCorner) {
-    ctx.textAlign = kickerCorner === 'tl' ? 'left' : 'right';
-    ctx.fillText(count > 1 ? `${index + 1} / ${count}` : `SLIDE ${index + 1}`, kickerCorner === 'tl' ? m.pad : w - m.pad, m.pad + m.kicker * 0.4);
+    const label = elements.kicker?.text ?? (count > 1 ? `${index + 1} / ${count}` : `SLIDE ${index + 1}`);
+    const kw = ctx.measureText(label).width;
+    const kx = kickerCorner === 'tl' ? m.pad : w - m.pad - kw;
+    const ky = m.pad + m.kicker * 0.4;
+    drawElement(ctx, elements.kicker, { x: kx, y: ky, w: kw, h: m.kicker }, w, h, (over) => {
+      ctx.fillStyle = over || color;
+      ctx.globalAlpha = 0.75;
+      ctx.textAlign = 'left';
+      ctx.fillText(label, kx, ky);
+    });
   }
   ctx.globalAlpha = 1;
 
@@ -239,15 +267,30 @@ function drawSlide({ slide, index, count = 1, design, kit, brand, images, photo,
   }
 
   ctx.font = `600 ${m.footer}px Manrope, sans-serif`;
-  ctx.globalAlpha = 0.85;
   const footerLeft = ['bl'].includes(design.photo_position) ? m.pad * 1.5 + m.photo
     : ['bl'].includes(design.logo_position) ? m.pad * 1.5 + m.logo : m.pad;
-  ctx.textBaseline = 'bottom';
-  ctx.fillText(brand.footer, footerLeft, h - m.pad - m.photo / 2 + m.footer / 2);
+  const footer = elements.footer?.text ?? brand.footer;
+  const footerBottom = h - m.pad - m.photo / 2 + m.footer / 2;
+  ctx.textAlign = 'left';
+  drawElement(ctx, elements.footer, { x: footerLeft, y: footerBottom - m.footer, w: ctx.measureText(footer).width, h: m.footer }, w, h, (over) => {
+    ctx.fillStyle = over || color;
+    ctx.globalAlpha = 0.85;
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(footer, footerLeft, footerBottom);
+  });
   ctx.globalAlpha = 1;
 
-  drawBadge(ctx, { corner: design.logo_position, size: m.logo, round: false, image: images.logo, initials: brand.clinicInitials, m, w, h, textColor: color });
-  drawBadge(ctx, { corner: design.photo_position, size: m.photo, round: true, image: images.photo, initials: brand.doctorInitials, m, w, h, textColor: color });
+  const badgeBox = (corner, size) => ({ ...cornerOrigin(corner, size, w, h, m.pad), w: size, h: size });
+  if (design.logo_position !== 'hidden') {
+    drawElement(ctx, elements.logo, badgeBox(design.logo_position, m.logo), w, h, () => drawBadge(ctx, {
+      corner: design.logo_position, size: m.logo, round: false, image: images.logo, initials: brand.clinicInitials, m, w, h, textColor: color,
+    }));
+  }
+  if (design.photo_position !== 'hidden') {
+    drawElement(ctx, elements.photo, badgeBox(design.photo_position, m.photo), w, h, () => drawBadge(ctx, {
+      corner: design.photo_position, size: m.photo, round: true, image: images.photo, initials: brand.doctorInitials, m, w, h, textColor: color,
+    }));
+  }
   return canvas;
 }
 
@@ -390,19 +433,32 @@ function captionText(caption, hashtags) {
 }
 
 // Every slide as a canvas, in order. A designed template's slides are drawn by the template
-// itself (templateExport); `backgroundUrls` then holds its pictures too.
-async function carouselCanvases({ slides, design, kit, brand, backgroundUrls = {}, templateLayout = null }) {
-  if (templateLayout) return templateCanvases({ layout: templateLayout, slides, design, kit, brand, imageUrls: backgroundUrls });
-  const images = await prepare(brand, design);
-  const backgrounds = await loadBackgrounds(slides, backgroundUrls);
-  return slides.map((slide, i) => drawSlide({
-    slide, index: i, count: slides.length, design, kit, brand, images, photo: backgrounds[slide.background_image?.image_id] || null,
-  }));
+// itself (templateExport); `backgroundUrls` then holds its pictures too. `doctor` (the
+// workspace's doctor profile) adds the closing slide after the last, unless the design
+// turns it off.
+async function carouselCanvases({ slides, design, kit, brand, backgroundUrls = {}, templateLayout = null, doctor = null }) {
+  let canvases;
+  if (templateLayout) canvases = await templateCanvases({ layout: templateLayout, slides, design, kit, brand, imageUrls: backgroundUrls });
+  else {
+    const images = await prepare(brand, design);
+    const backgrounds = await loadBackgrounds(slides, backgroundUrls);
+    canvases = slides.map((slide, i) => drawSlide({
+      slide, index: i, count: slides.length, design, kit, brand, images, photo: backgrounds[slide.background_image?.image_id] || null,
+    }));
+  }
+  if (doctor && closingOn(design)) {
+    const last = slides[slides.length - 1];
+    canvases.push(await closingCanvas({
+      doctor, design, kit, layout: templateLayout,
+      last: { slide: last, index: slides.length - 1, count: slides.length, photoUrl: backgroundUrls[last?.background_image?.image_id] || null },
+    }));
+  }
+  return canvases;
 }
 
 // `backgroundUrls`: {image id: url} for the project's studio background photos.
-export async function exportCarousel({ slides, design, kit, brand, backgroundUrls = {}, caption, hashtags, includeCaption, fileStem, templateLayout = null }) {
-  const canvases = await carouselCanvases({ slides, design, kit, brand, backgroundUrls, templateLayout });
+export async function exportCarousel({ slides, design, kit, brand, backgroundUrls = {}, caption, hashtags, includeCaption, fileStem, templateLayout = null, doctor = null }) {
+  const canvases = await carouselCanvases({ slides, design, kit, brand, backgroundUrls, templateLayout, doctor });
   const files = [];
   for (let i = 0; i < canvases.length; i += 1) {
     files.push({ name: `${fileStem}-slide-${String(i + 1).padStart(2, '0')}.png`, bytes: await canvasBytes(canvases[i]) });
@@ -430,11 +486,11 @@ const pad2 = (n) => String(n).padStart(2, '0');
 // "Save to device": everything the project holds, as one .zip at full resolution -
 // carousel slides as PNGs plus a one-page PDF of the whole carousel, the post as a finished PNG, the image set as
 // originals, and the caption and scripts as .txt files.
-export async function exportProjectFiles({ fileStem, design, kit, brand, carousel, backgroundUrls = {}, post, images, caption, hashtags, scripts = {}, templateLayout = null }) {
+export async function exportProjectFiles({ fileStem, design, kit, brand, carousel, backgroundUrls = {}, post, images, caption, hashtags, scripts = {}, templateLayout = null, doctor = null }) {
   const files = [];
   const encoder = new TextEncoder();
   if (carousel?.length) {
-    const canvases = await carouselCanvases({ slides: carousel, design, kit, brand, backgroundUrls, templateLayout });
+    const canvases = await carouselCanvases({ slides: carousel, design, kit, brand, backgroundUrls, templateLayout, doctor });
     const jpegs = [];
     for (let i = 0; i < canvases.length; i += 1) {
       files.push({ name: `carousel/${fileStem}-slide-${pad2(i + 1)}.png`, bytes: await canvasBytes(canvases[i]) });

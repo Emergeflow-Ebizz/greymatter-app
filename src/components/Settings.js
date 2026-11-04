@@ -93,7 +93,8 @@ export default function Settings() {
     ['content', 'Content preferences', prefs && `${contentTypeLabel(prefs.default_content_type)}-first · ${prefs.default_tone.toLowerCase()} tone`],
     ['brand', 'Brand preferences', [user.logo_url ? `${user.clinic_name || 'Clinic'} lockup` : 'Logo not uploaded', chosenColours(brand).length ? 'Your colours' : brand.palette].filter(Boolean).join(' · ')],
     ['notifications', 'Notifications', notifs && (channels.length ? channels.join(', ').replace(/^./, (c) => c.toUpperCase()) : 'All off')],
-    ['billing', 'Plan & billing', `${user.plan_tier}${price !== undefined ? ` · ${formatInr(price)}/month` : ''}`],
+    ['billing', 'Plan & billing', user.beta ? 'Disabled for beta testers'
+      : `${user.plan_tier}${price !== undefined ? ` · ${formatInr(price)}/month` : ''}`],
     // The passcode (app) lock is a mobile-app setting, so the web shows only 2FA.
     ['security', 'Security', `Two-factor authentication ${user.two_factor_enabled ? 'on' : 'off'}`],
     ['app', 'App preferences', prefs && `${app.theme === 'dark' ? 'Dark' : 'Light'} theme · large text ${app.large_text ? 'on' : 'off'}`],
@@ -109,7 +110,7 @@ export default function Settings() {
           <div className="meta" style={{ marginTop: 2 }}>
             {[user.specialization, user.credential, city].filter(Boolean).join(' · ')}
           </div>
-          <span className="pill pill-plan profile-plan">{user.plan_tier}</span>
+          <span className="pill pill-plan profile-plan">{user.beta ? 'BETA' : user.plan_tier}</span>
         </div>
         <EditableImage kind="logo" label="clinic logo" src={user.logo_url}
           fallback={<><ImageIcon width={18} height={18} /><span>Add logo</span></>}

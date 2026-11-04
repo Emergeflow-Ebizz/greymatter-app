@@ -64,6 +64,8 @@ function ProfileSection() {
     phone: user.phone || '',
     clinic_name: user.clinic_name || '',
     clinic_address: user.clinic_address || '',
+    reception_phone: user.reception_phone || '',
+    reception_email: user.reception_email || '',
   }));
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -73,7 +75,12 @@ function ProfileSection() {
     if (!form.name.trim()) return toast.error('Add your name to continue.');
     setSaving(true);
     try {
-      setUser(await usersApi.update(form));
+      // Blank reception details are cleared (an empty string is not a valid email).
+      setUser(await usersApi.update({
+        ...form,
+        reception_phone: form.reception_phone.trim() || null,
+        reception_email: form.reception_email.trim() || null,
+      }));
       toast('Profile saved.');
     } catch (err) {
       toast.error(errorMessage(err));
@@ -91,6 +98,10 @@ function ProfileSection() {
       <Field label="Phone"><input className="input" value={form.phone} onChange={set('phone')} placeholder="+91 98200 00000" /></Field>
       <Field label="Clinic name"><input className="input" value={form.clinic_name} onChange={set('clinic_name')} /></Field>
       <Field label="Clinic address"><textarea className="textarea" value={form.clinic_address} onChange={set('clinic_address')} /></Field>
+      <Field label="Reception phone"><input className="input" type="tel" value={form.reception_phone} onChange={set('reception_phone')} placeholder="+91 22 2640 0000" /></Field>
+      <Field label="Reception email" hint="Your contact details and the reception's appear on every carousel's closing slide.">
+        <input className="input" type="email" value={form.reception_email} onChange={set('reception_email')} placeholder="reception@clinic.in" />
+      </Field>
       <div className="kv" style={{ borderTop: 0, padding: 0 }}>Sign-in email <b>{user.email}</b></div>
       <button className="btn btn-primary btn-block btn-md" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>
     </form>
@@ -162,7 +173,7 @@ function PrefsSection({ render }) {
 function LanguagesSection() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const isFree = user.plan_tier === 'FREE';
+  const isFree = !user.beta && user.plan_tier === 'FREE';
 
   return (
     <PrefsSection
@@ -389,7 +400,23 @@ function Meter({ label, used, limit, percent }) {
   );
 }
 
+// During the beta, plans and billing are off: every feature is open, with no limits.
+function BetaNotice() {
+  return (
+    <section className="card" role="status">
+      <span className="kicker kicker-brand">Beta</span>
+      <h3 className="card-title-lg mt-6">Plans &amp; billing are disabled for beta testers</h3>
+      <p className="body mt-6">Every feature is open to you during the beta, with no credit or image limits. Nothing is charged.</p>
+    </section>
+  );
+}
+
 function BillingSection() {
+  const { user } = useAuth();
+  return user.beta ? <BetaNotice /> : <PaidBillingSection />;
+}
+
+function PaidBillingSection() {
   const navigate = useNavigate();
   const toast = useToast();
   const { user } = useAuth();
@@ -440,6 +467,11 @@ const PLAN_ROWS = [
 ];
 
 function PricingSection() {
+  const { user } = useAuth();
+  return user.beta ? <BetaNotice /> : <PaidPricingSection />;
+}
+
+function PaidPricingSection() {
   const { user, refreshUser } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();

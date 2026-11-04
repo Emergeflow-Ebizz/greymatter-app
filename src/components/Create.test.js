@@ -1,14 +1,18 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '../context/ToastContext';
-import { plansApi, projectsApi, settingsApi, templatesApi } from '../api';
+import { plansApi, projectsApi, settingsApi, studioApi, templatesApi } from '../api';
 import Create from './Create';
 
 // Every API call is a mock: nothing is generated.
 jest.mock('../api', () => ({
   plansApi: { usage: jest.fn() },
-  projectsApi: { ideas: jest.fn(), refineIdea: jest.fn(), create: jest.fn(), uploadReferenceImage: jest.fn() },
+  projectsApi: {
+    ideas: jest.fn(), refineIdea: jest.fn(), create: jest.fn(), uploadReferenceImage: jest.fn(), approveStrategy: jest.fn(),
+    saveDraft: jest.fn(), get: jest.fn(),
+  },
   settingsApi: { get: jest.fn() },
+  studioApi: { access: jest.fn() },
   templatesApi: { list: jest.fn() },
 }));
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { plan_tier: 'PRO' } }) }));
@@ -26,9 +30,14 @@ beforeEach(() => {
   plansApi.usage.mockResolvedValue({ credits_used: 0, credits_limit: 100 });
   settingsApi.get.mockResolvedValue({});
   templatesApi.list.mockResolvedValue([]);
+  projectsApi.approveStrategy.mockResolvedValue({ id: 42 });
+  projectsApi.saveDraft.mockResolvedValue({ id: 42 });
+  studioApi.access.mockResolvedValue({ available: true });
 });
 
 const renderCreate = () => render(<MemoryRouter><ToastProvider><Create /></ToastProvider></MemoryRouter>);
+const topIdea = () => document.querySelector('.idea-top .idea-title').textContent;
+const SELECT = 'Select idea & generate content';
 
 async function generateIdeas() {
   fireEvent.change(screen.getByLabelText('Topic'), { target: { value: '  Blood pressure basics ' } });
@@ -36,7 +45,7 @@ async function generateIdeas() {
   await screen.findByText('Pick the idea to build on');
 }
 
-it('shows five ideas for the choices, without creating a project', async () => {
+it('shows one idea at a time, without creating a project', async () => {
   projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
   renderCreate();
   await generateIdeas();
@@ -46,36 +55,73 @@ it('shows five ideas for the choices, without creating a project', async () => {
     topic: 'Blood pressure basics', content_types: ['Carousel'], language: 'English', details: '', previous: [],
   });
   expect(projectsApi.create).not.toHaveBeenCalled();
-  const options = within(screen.getByRole('radiogroup', { name: 'Ideas' })).getAllByRole('radio');
-  expect(options).toHaveLength(5);
-  expect(options[0]).toHaveAttribute('aria-checked', 'true'); // the first is picked to start with
-  expect(screen.getByText('“First hook 3”')).toBeInTheDocument();
+  expect(topIdea()).toBe('First idea 1');
+  expect(screen.getByText('“First hook 1”')).toBeInTheDocument();
+  expect(screen.queryByText('“First hook 3”')).not.toBeInTheDocument(); // only the one in view is drawn
+  expect(screen.queryByText('First idea 2')).not.toBeInTheDocument(); // no stack peeking out beneath
+  expect(screen.getByText('Idea 1 of 5')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Refine' })).toBeInTheDocument();
+
+  // Next brings the next one up; Previous goes back, round the ends.
+  expect(screen.queryByRole('button', { name: /Show the next idea/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  expect(topIdea()).toBe('First idea 2');
+  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  expect(topIdea()).toBe('First idea 3');
+  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+  expect(topIdea()).toBe('First idea 5');
 });
 
-it('accepts the picked idea: the project is created from it and opened', async () => {
+it('selecting the idea on top creates the project, generates it and opens a carousel in the studio', async () => {
   projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
   projectsApi.create.mockResolvedValue({ id: 42 });
   renderCreate();
   await generateIdeas();
 
-  fireEvent.click(screen.getByRole('radio', { name: /First idea 3/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Accept idea' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  fireEvent.click(screen.getByRole('button', { name: SELECT }));
 
-  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/projects/42'));
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/projects/42/studio', { replace: true }));
   expect(projectsApi.create).toHaveBeenCalledWith(expect.objectContaining({
     topic: 'Blood pressure basics', name: 'Blood pressure basics',
     idea: { title: 'First idea 3', hook: 'First hook 3', plan: 'First plan 3' },
   }));
+  expect(projectsApi.approveStrategy).toHaveBeenCalledWith(42);
 });
 
-it('refine rewrites only the picked idea and keeps the other four', async () => {
+it('opens the project page when the studio is not available here', async () => {
+  projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
+  projectsApi.create.mockResolvedValue({ id: 42 });
+  studioApi.access.mockResolvedValue({ available: false, message: 'Web only' });
+  renderCreate();
+  await generateIdeas();
+  fireEvent.click(screen.getByRole('button', { name: SELECT }));
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/projects/42', { replace: true }));
+});
+
+it('a failed generation still opens the saved project, with the error', async () => {
+  projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
+  projectsApi.create.mockResolvedValue({ id: 42 });
+  projectsApi.approveStrategy.mockRejectedValue({ response: { status: 402, data: { detail: 'Out of credits' } } });
+  renderCreate();
+  await generateIdeas();
+  fireEvent.click(screen.getByRole('button', { name: SELECT }));
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/projects/42', { replace: true }));
+  expect(await screen.findByText(/generating its content failed: Out of credits/)).toBeInTheDocument();
+  expect(studioApi.access).not.toHaveBeenCalled();
+});
+
+it('refine rewrites only the idea on top and keeps the other four', async () => {
   projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
   projectsApi.refineIdea.mockResolvedValue({ idea: { title: 'Sharper idea', hook: 'Sharper hook', plan: 'Sharper plan' } });
   renderCreate();
   await generateIdeas();
 
-  fireEvent.click(screen.getByRole('radio', { name: /First idea 3/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
   fireEvent.click(screen.getByRole('button', { name: 'Refine' }));
   const dialog = screen.getByRole('dialog', { name: 'Refine this idea' });
   expect(within(dialog).getByText('Describe your idea in more detail')).toBeInTheDocument();
@@ -91,12 +137,14 @@ it('refine rewrites only the picked idea and keeps the other four', async () => 
     idea: { title: 'First idea 3', hook: 'First hook 3', plan: 'First plan 3' },
   }));
   expect(projectsApi.ideas).toHaveBeenCalledTimes(1); // no new round of five
-  const cards = within(screen.getByRole('radiogroup', { name: 'Ideas' })).getAllByRole('radio');
-  expect(cards.map((c) => c.querySelector('.idea-title').textContent)).toEqual(
-    ['First idea 1', 'First idea 2', 'Sharper idea', 'First idea 4', 'First idea 5'],
-  );
-  expect(cards[2]).toHaveAttribute('aria-checked', 'true');
-  expect(within(cards[2]).getByText('Refined with: “For newly diagnosed patients”')).toBeInTheDocument();
+  // The refined idea stays on top, in its place; the others are unchanged.
+  expect(topIdea()).toBe('Sharper idea');
+  expect(screen.getByText('Refined with: “For newly diagnosed patients”')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  expect(topIdea()).toBe('First idea 4');
+  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+  expect(topIdea()).toBe('First idea 2');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
@@ -110,7 +158,7 @@ it('can go back to change the choices', async () => {
 
 
 describe('content types', () => {
-  it('can choose several, and All on its own means everything', async () => {
+  it('can choose several', async () => {
     projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
     projectsApi.create.mockResolvedValue({ id: 9 });
     renderCreate();
@@ -118,8 +166,8 @@ describe('content types', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Reel content' }));
     fireEvent.click(screen.getByRole('button', { name: 'Video script' }));
-    expect([pressed('Carousel'), pressed('Reel content'), pressed('Video script'), pressed('All')]).toEqual(['true', 'true', 'true', 'false']);
-    expect(screen.getByText(/a carousel, a 30-second reel script and a video script of the length you choose, plus one caption for them all/i)).toBeInTheDocument();
+    expect([pressed('Carousel'), pressed('Reel content'), pressed('Video script')]).toEqual(['true', 'true', 'true']);
+    expect(screen.getByText(/a carousel, a reel script of up to 60 seconds and a video script of the length you choose, plus one caption for them all/i)).toBeInTheDocument();
 
     // Tapping one again leaves it out.
     fireEvent.click(screen.getByRole('button', { name: 'Carousel' }));
@@ -128,17 +176,17 @@ describe('content types', () => {
     await generateIdeas();
     expect(projectsApi.ideas.mock.calls[0][0].content_types).toEqual(['Reel content', 'Video script']);
     expect(screen.getByText(/Reel content and Video script/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Accept idea' }));
+    fireEvent.click(screen.getByRole('button', { name: SELECT }));
     await waitFor(() => expect(projectsApi.create).toHaveBeenCalledWith(expect.objectContaining({ content_types: ['Reel content', 'Video script'] })));
+    // No carousel: straight to the project page, without asking about the studio.
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/projects/9', { replace: true }));
+    expect(studioApi.access).not.toHaveBeenCalled();
   });
 
-  it('All replaces the others, and choosing another type replaces All', () => {
+  it('offers no All: every type can be picked on its own', () => {
     renderCreate();
-    const pressed = (name) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
-    fireEvent.click(screen.getByRole('button', { name: 'All' }));
-    expect([pressed('All'), pressed('Carousel')]).toEqual(['true', 'false']);
-    fireEvent.click(screen.getByRole('button', { name: 'Images' }));
-    expect([pressed('All'), pressed('Images')]).toEqual(['false', 'true']);
+    expect(screen.queryByRole('button', { name: 'All' })).not.toBeInTheDocument();
+    expect(['Carousel', 'Reel content', 'Video script', 'Images', 'Single post'].map((name) => screen.getByRole('button', { name }))).toHaveLength(5);
   });
 
   it('needs at least one type before writing ideas', async () => {
@@ -148,5 +196,76 @@ describe('content types', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Generate ideas' }));
     expect(await screen.findByText('Choose at least one type of content.', { selector: '.toast *, .toast' })).toBeInTheDocument();
     expect(projectsApi.ideas).not.toHaveBeenCalled();
+  });
+});
+
+it('starts on the language picked last time, and its ideas are asked for in it', async () => {
+  settingsApi.get.mockResolvedValue({ default_language: 'Marathi' });
+  projectsApi.ideas.mockResolvedValue({ ideas: round('Marathi') });
+  renderCreate();
+  await waitFor(() => expect(settingsApi.get).toHaveBeenCalled());
+  await generateIdeas();
+
+  expect(projectsApi.ideas.mock.calls[0][0]).toMatchObject({ language: 'Marathi' });
+});
+
+it('saves the page as a draft as the doctor goes, and the draft becomes the project', async () => {
+  projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
+  projectsApi.create.mockResolvedValue({ id: 42 });
+  renderCreate();
+  fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'Salt and BP' } });
+
+  await waitFor(() => expect(projectsApi.saveDraft).toHaveBeenCalledWith(null, expect.objectContaining({
+    step: 'details', topic: 'Salt and BP', state: expect.objectContaining({ form: expect.objectContaining({ topic: 'Salt and BP' }) }),
+  })), { timeout: 2000 });
+  // The address now reopens the draft.
+  expect(mockNavigate).toHaveBeenCalledWith('/?draft=42', expect.objectContaining({ replace: true }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Generate ideas' }));
+  await screen.findByText('Pick the idea to build on');
+  await waitFor(() => expect(projectsApi.saveDraft).toHaveBeenLastCalledWith(42, expect.objectContaining({
+    step: 'ideas', state: expect.objectContaining({ ideas: round('First'), picked: 0 }),
+  })), { timeout: 2000 });
+
+  fireEvent.click(screen.getByRole('button', { name: SELECT }));
+  await waitFor(() => expect(projectsApi.create).toHaveBeenCalledWith(expect.objectContaining({ draft_id: 42 })));
+});
+
+it('reopens a draft on the ideas step it was left on', async () => {
+  projectsApi.get.mockResolvedValue({
+    id: 7,
+    draft_state: { step: 'ideas', form: { topic: 'Dengue signs', language: 'Hindi' }, ideas: round('Saved'), picked: 2, refined: {} },
+  });
+  render(<MemoryRouter initialEntries={['/create?draft=7']}><ToastProvider><Create /></ToastProvider></MemoryRouter>);
+
+  expect(await screen.findByText('Pick the idea to build on')).toBeInTheDocument();
+  expect(topIdea()).toBe('Saved idea 3');
+  expect(projectsApi.get).toHaveBeenCalledWith(7);
+  expect(settingsApi.get).not.toHaveBeenCalled(); // the draft keeps its own choices
+});
+
+describe('carousel slides', () => {
+  it('chooses 2 to 10 slides, 4 by default, and sends the count', async () => {
+    projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
+    projectsApi.create.mockResolvedValue({ id: 9 });
+    renderCreate();
+    const slider = screen.getByLabelText('Carousel slides');
+    expect(slider).toHaveValue('4');
+    expect(slider).toHaveAttribute('min', '2');
+    expect(slider).toHaveAttribute('max', '10');
+    expect(screen.getByText(/contact details slide is added at the end/)).toBeInTheDocument();
+    fireEvent.change(slider, { target: { value: '7' } });
+    expect(screen.getByText('7 slides')).toBeInTheDocument();
+
+    await generateIdeas();
+    fireEvent.click(screen.getByRole('button', { name: SELECT }));
+    await waitFor(() => expect(projectsApi.create).toHaveBeenCalledWith(expect.objectContaining({ slide_count: 7 })));
+  });
+
+  it('only shows with a carousel', () => {
+    renderCreate();
+    fireEvent.click(screen.getByRole('button', { name: 'Reel content' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Carousel' }));
+    expect(screen.queryByLabelText('Carousel slides')).not.toBeInTheDocument();
   });
 });

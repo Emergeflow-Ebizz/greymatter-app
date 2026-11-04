@@ -2,15 +2,17 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TEMPLATES, TEMPLATE_HEIGHT, TEMPLATE_WIDTH, setField, templateFonts } from '../../lib/carouselTemplates';
 import { backgroundCss, backgroundStops, photoStrip } from '../../lib/studioDesign';
 import { loadFontCss } from '../../lib/studioFonts';
-import { TemplateContext } from './parts';
+import { ElementsContext, TemplateContext } from './parts';
+import { ElementOverlay, useElementGrab, useMovedInline } from './ElementEditor';
 import Vitals from './Vitals';
 import Warm from './Warm';
 import Guide from './Guide';
 import Pastel from './Pastel';
 import Snapshot from './Snapshot';
+import Circles from './Circles';
 import '../../styles/templates.css';
 
-const LAYOUTS = { vitals: Vitals, warm: Warm, guide: Guide, pastel: Pastel, snapshot: Snapshot };
+const LAYOUTS = { vitals: Vitals, warm: Warm, guide: Guide, pastel: Pastel, snapshot: Snapshot, circles: Circles };
 
 function luminance(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(String(hex).slice(i, i + 2), 16) / 255 || 0)
@@ -24,7 +26,8 @@ const rgba = (hex, alpha) => {
 };
 
 // How the slide's background is drawn. "template": the design's own. "brand": the doctor's
-// colours run across the carousel, with a veil when they'd fight the template's text colours.
+// colours run across the carousel exactly as picked, no veil; when they'd fight the template's
+// text colours, `ink` flips its free-standing text instead (templates.css).
 // "photo": the AI background behind, tinted with the template's base colour so the text reads.
 function backgroundLayer({ meta, index, count, design, kit, photo, photoUrl }) {
   if (photo && photoUrl) {
@@ -43,26 +46,33 @@ function backgroundLayer({ meta, index, count, design, kit, photo, photoUrl }) {
   if (background && (background.kind === 'gradient' || background.kind === 'solid')) {
     const fill = backgroundCss(background, kit);
     const stops = backgroundStops(background, kit);
-    const light = (luminance(stops[0]) + luminance(stops[1])) / 2 > 0.3;
-    const veil = meta.tone === 'dark'
-      ? (light ? 'rgba(8, 12, 24, .55)' : 'rgba(8, 12, 24, .12)')
-      : (light ? 'rgba(255, 255, 255, .35)' : 'rgba(255, 255, 255, .78)');
+    // Above about 0.2, dark text reads better on it than white does.
+    const light = (luminance(stops[0]) + luminance(stops[1])) / 2 > 0.2;
+    const ink = meta.tone === 'dark' ? (light ? 'ink-dark' : '') : (light ? '' : 'ink-light');
     const style = fill.startsWith('linear-gradient')
       ? { backgroundImage: fill, backgroundSize: `${count * 100}% 100%`, backgroundPosition: count > 1 ? `${Math.round((index / (count - 1)) * 10000) / 100}% 0%` : '0% 0%' }
       : { backgroundColor: fill };
-    return { mode: 'brand', style, under: <span className="tpl-veil" style={{ background: veil }} /> };
+    return { mode: 'brand', style, ink, under: null };
   }
-  return { mode: 'template', style: {}, under: null };
+  return { mode: 'template', style: {}, ink: '', under: null };
 }
 
 // One slide of a designed template, drawn on its 540x675 canvas and scaled to its box (or
 // at exactly 540px wide with `fixed`, for export). Editable, every text is typed into in place
-// and the picture opens its menu; `onChange` gets the whole new slide.
+// and the picture opens its menu; `onChange` gets the whole new slide. With `onElementChange`
+// too, its design elements are selected, moved, scaled and restyled in place (ElementEditor).
+const SIZE = { w: TEMPLATE_WIDTH, h: TEMPLATE_HEIGHT };
+
 export default function TemplateSlide({
   layout, slide, index, count = 4, brand = {}, pictureUrl = null, backgroundUrl = null, design = null, kit = null,
-  editable = false, onChange, onPicture, fixed = false,
+  editable = false, onChange, onPicture, fixed = false, selectedElement = null, onSelectElement, onElementChange,
 }) {
   const frame = useRef(null);
+  const canvas = useRef(null);
+  const interactive = Boolean(editable && onElementChange);
+  const elements = slide?.elements;
+  const grab = useElementGrab({ rootRef: canvas, elements, onSelect: onSelectElement, onChange: onElementChange });
+  useMovedInline(canvas, [elements, layout, index, count]);
   const [width, setWidth] = useState(TEMPLATE_WIDTH);
   const meta = TEMPLATES[layout];
   const Layout = LAYOUTS[layout];
@@ -87,6 +97,9 @@ export default function TemplateSlide({
     pictureUrl,
     onPicture: editable ? onPicture : null,
   }), [layout, meta, index, count, brand, pictureUrl, editable, onChange, onPicture, slide]);
+  const elementsValue = useMemo(() => ({
+    elements: elements || {}, size: SIZE, grab: interactive ? grab : null, selected: interactive ? selectedElement : null,
+  }), [elements, interactive, grab, selectedElement]);
 
   if (!meta || !Layout) return null;
   const bg = backgroundLayer({ meta, index, count, design, kit, photo: slide?.background_image, photoUrl: backgroundUrl });
@@ -95,13 +108,20 @@ export default function TemplateSlide({
 
   return (
     <div ref={frame} className={`tpl-frame ${fixed ? 'fixed' : ''}`} aria-label={`Slide ${index + 1} of ${count}`}>
-      <div className={`tpl tpl-${layout} tpl-s${index + 1} mode-${bg.mode} ${editable ? 'editable' : ''}`}
-        style={{ width: TEMPLATE_WIDTH, height: TEMPLATE_HEIGHT, transform: scale === 1 ? undefined : `scale(${scale})`, ...fonts, ...bg.style }}>
+      <div ref={canvas} className={`tpl tpl-${layout} tpl-s${index + 1} mode-${bg.mode} ${bg.ink || ''} ${editable ? 'editable' : ''} ${interactive ? 'elements-on' : ''}`}
+        style={{ width: TEMPLATE_WIDTH, height: TEMPLATE_HEIGHT, transform: scale === 1 ? undefined : `scale(${scale})`, ...fonts, ...bg.style }}
+        onPointerDown={interactive ? () => onSelectElement?.(null) : undefined}>
         {bg.under}
         <TemplateContext.Provider value={value}>
-          <Layout />
+          <ElementsContext.Provider value={elementsValue}>
+            <Layout />
+          </ElementsContext.Provider>
         </TemplateContext.Provider>
       </div>
+      {interactive && selectedElement && (
+        <ElementOverlay frameRef={frame} rootRef={canvas} id={selectedElement} elements={elements} version={width}
+          onChange={onElementChange} onSelect={onSelectElement} />
+      )}
     </div>
   );
 }

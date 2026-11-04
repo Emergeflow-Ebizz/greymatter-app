@@ -45,11 +45,12 @@ export default function WeeklyPlan() {
   const accepted = days.filter((d) => d.status === 'Accepted').length;
   const { kicker, range } = weekRange(plan.week_start);
 
-  const run = async (key, call, success) => {
+  // `setWeek` is the week the day belongs to: each action returns that day's own week.
+  const run = async (key, call, success, setWeek = setPlan) => {
     setBusy(key);
     try {
       const updated = await call();
-      setPlan(updated);
+      setWeek(updated);
       if (success) toast(success);
       return updated;
     } catch (e) {
@@ -65,16 +66,97 @@ export default function WeeklyPlan() {
     toast('Topic prefilled in Create.');
   };
 
+  // Next week's days a trending series ran into, shown as more cards after a divider.
+  const nextDays = nextWeek?.days?.length ? applySwaps(nextWeek) : [];
+  const weekOf = (d) => (nextDays.some((n) => n.id === d.id) ? { plan: nextWeek, days: nextDays, set: setNextWeek, current: false }
+    : { plan, days, set: setPlan, current: true });
+
   const accept = (d) =>
     run(`accept-${d.id}`, () => weeklyPlanApi.accept(d.id),
-      `${DAY_NAMES[d.day_index]}'s idea accepted. Content is not approved yet.`);
+      `${DAY_NAMES[d.day_index]}'s idea accepted. Content is not approved yet.`, weekOf(d).set);
 
-  const shift = (from, to) => {
-    saveSwap(plan.id, days, from, to);
+  const shift = (d, to) => {
+    const week = weekOf(d);
+    const from = d.day_index;
+    saveSwap(week.plan.id, week.days, from, to);
     setHoverDay(null);
     setSwapVersion((v) => v + 1);
-    const touchesToday = from === today || to === today;
+    const touchesToday = week.current && (from === today || to === today);
     toast(`${DAY_NAMES[from]} → ${DAY_NAMES[to]}${touchesToday ? " · today's content updated" : ''}`);
+  };
+
+  const dayCard = (d) => {
+    const status = dayStatus(d);
+    const isAccepted = d.status === 'Accepted';
+    const { current, set } = weekOf(d);
+    return (
+      <section
+        key={d.id}
+        className={`day-card status-${status.toLowerCase()}`}
+        onMouseEnter={() => setHoverDay(d.id)}
+        onMouseLeave={() => setHoverDay(null)}
+      >
+        <div className="card-head">
+          <div className="row gap-8">
+            <span className="day-name">{DAY_NAMES[d.day_index]}</span>
+            {current && d.day_index === today && <span className="pill pill-today">Today</span>}
+            {d.trend_id && <span className="pill pill-series" title="Part of a 7-day series on a trending topic">Series · {d.label}</span>}
+          </div>
+          <span className={statusClass(status)}>{status}</span>
+        </div>
+        <h3 className="item-title">{dayTitle(d)}</h3>
+        {daySubtitle(d) && (
+          <p className="meta">
+            {d.source_url ? (
+              <a href={d.source_url} target="_blank" rel="noreferrer">{daySubtitle(d)}</a>
+            ) : daySubtitle(d)}
+          </p>
+        )}
+
+        <div className="row gap-8 wrap" style={{ marginTop: 13 }}>
+          <button
+            className={`btn btn-sm ${isAccepted ? 'btn-accepted' : 'btn-primary'}`}
+            disabled={isAccepted || busy === `accept-${d.id}`}
+            style={isAccepted ? { opacity: 0.85, cursor: 'default' } : undefined}
+            onClick={() => accept(d)}
+          >
+            {isAccepted ? 'Idea accepted' : 'Accept idea'}
+          </button>
+          <button
+            className="btn btn-sm btn-secondary"
+            disabled={busy === `regen-${d.id}`}
+            onClick={() => run(`regen-${d.id}`, () => weeklyPlanApi.regenerate(d.id),
+              `New suggestion for ${DAY_NAMES[d.day_index]}.`, set)}
+          >
+            {busy === `regen-${d.id}` ? 'Regenerating…' : 'Regenerate'}
+          </button>
+          <button
+            className="btn btn-sm btn-tinted"
+            onClick={() => (isAccepted ? startFromDay(d) : setNotice(d))}
+          >
+            Create content
+          </button>
+        </div>
+
+        {hoverDay === d.id && (
+          <div className="shift">
+            <span className="day-name">Shift this day to</span>
+            <div className="row gap-7 wrap">
+              {DAY_SHORT.map((label, i) =>
+                i === d.day_index ? null : (
+                  <button key={label} className="shift-btn" onClick={() => shift(d, i)}>{label}</button>
+                )
+              )}
+            </div>
+            <p className="fine">
+              {current
+                ? `Swaps both days. Moving ${DAY_NAMES[today]}'s content also updates today's card on Home.`
+                : 'Swaps both days within next week.'}
+            </p>
+          </div>
+        )}
+      </section>
+    );
   };
 
   return (
@@ -84,91 +166,15 @@ export default function WeeklyPlan() {
         Accepting only confirms that day's idea so you can generate content for it. Content approval happens later, on the review screen.
       </div>
 
-      {days.map((d) => {
-        const status = dayStatus(d);
-        const isAccepted = d.status === 'Accepted';
-        return (
-          <section
-            key={d.id}
-            className={`day-card status-${status.toLowerCase()}`}
-            onMouseEnter={() => setHoverDay(d.id)}
-            onMouseLeave={() => setHoverDay(null)}
-          >
-            <div className="card-head">
-              <div className="row gap-8">
-                <span className="day-name">{DAY_NAMES[d.day_index]}</span>
-                {d.day_index === today && <span className="pill pill-today">Today</span>}
-                {d.trend_id && <span className="pill pill-series" title="Part of a 7-day series on a trending topic">Series · {d.label}</span>}
-              </div>
-              <span className={statusClass(status)}>{status}</span>
-            </div>
-            <h3 className="item-title">{dayTitle(d)}</h3>
-            {daySubtitle(d) && (
-              <p className="meta">
-                {d.source_url ? (
-                  <a href={d.source_url} target="_blank" rel="noreferrer">{daySubtitle(d)}</a>
-                ) : daySubtitle(d)}
-              </p>
-            )}
+      {days.map(dayCard)}
 
-            <div className="row gap-8 wrap" style={{ marginTop: 13 }}>
-              <button
-                className={`btn btn-sm ${isAccepted ? 'btn-accepted' : 'btn-primary'}`}
-                disabled={isAccepted || busy === `accept-${d.id}`}
-                style={isAccepted ? { opacity: 0.85, cursor: 'default' } : undefined}
-                onClick={() => accept(d)}
-              >
-                {isAccepted ? 'Idea accepted' : 'Accept idea'}
-              </button>
-              <button
-                className="btn btn-sm btn-secondary"
-                disabled={busy === `regen-${d.id}`}
-                onClick={() => run(`regen-${d.id}`, () => weeklyPlanApi.regenerate(d.id),
-                  `New suggestion for ${DAY_NAMES[d.day_index]}.`)}
-              >
-                {busy === `regen-${d.id}` ? 'Regenerating…' : 'Regenerate'}
-              </button>
-              <button
-                className="btn btn-sm btn-tinted"
-                onClick={() => (isAccepted ? startFromDay(d) : setNotice(d))}
-              >
-                Create content
-              </button>
-            </div>
-
-            {hoverDay === d.id && (
-              <div className="shift">
-                <span className="day-name">Shift this day to</span>
-                <div className="row gap-7 wrap">
-                  {DAY_SHORT.map((label, i) =>
-                    i === d.day_index ? null : (
-                      <button key={label} className="shift-btn" onClick={() => shift(d.day_index, i)}>{label}</button>
-                    )
-                  )}
-                </div>
-                <p className="fine">
-                  Swaps both days. Moving {DAY_NAMES[today]}'s content also updates today's card on Home.
-                </p>
-              </div>
-            )}
-          </section>
-        );
-      })}
-
-      {nextWeek?.days?.length > 0 && (
-        <section className="card next-week">
-          <span className="kicker">Next week · {weekRange(nextWeek.week_start).range}</span>
-          <p className="meta" style={{ margin: '4px 0 10px' }}>
-            Your trending series continues here. The rest of next week is planned from the news when it starts.
-          </p>
-          {nextWeek.days.map((d) => (
-            <div key={d.id} className="next-week-row">
-              <span className="day-name">{DAY_NAMES[d.day_index]}</span>
-              <span className="next-week-topic">{dayTitle(d)}</span>
-              {d.trend_id && <span className="pill pill-series">{d.label}</span>}
-            </div>
-          ))}
-        </section>
+      {nextDays.length > 0 && (
+        <>
+          <div className="week-divider" role="separator" aria-label="Next week">
+            <span>Next week · {weekRange(nextWeek.week_start).range}</span>
+          </div>
+          {nextDays.map(dayCard)}
+        </>
       )}
 
       {notice && (
@@ -178,7 +184,7 @@ export default function WeeklyPlan() {
           busy={busy === `accept-${notice.id}`}
           onClose={() => setNotice(null)}
           onAccept={async () => {
-            const updated = await run(`accept-${notice.id}`, () => weeklyPlanApi.accept(notice.id));
+            const updated = await run(`accept-${notice.id}`, () => weeklyPlanApi.accept(notice.id), null, weekOf(notice).set);
             if (updated) startFromDay(notice);
           }}
         />

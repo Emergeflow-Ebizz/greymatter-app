@@ -28,6 +28,8 @@ export default function Register() {
     phone: '',
     clinic_name: '',
     clinic_address: '',
+    reception_phone: '',
+    reception_email: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -53,6 +55,9 @@ export default function Register() {
         phone: `+91 ${form.phone.trim()}`,
         clinic_name: form.clinic_name.trim() || null,
         clinic_address: form.clinic_address.trim() || null,
+        // The clinic's front desk: shown on every carousel's closing slide.
+        reception_phone: form.reception_phone.trim() ? `+91 ${form.reception_phone.trim()}` : null,
+        reception_email: form.reception_email.trim() || null,
         brand: brand.brand_colors.length || brand.brand_gradients.length ? brand : null,
       }));
     } catch (err) {
@@ -160,6 +165,18 @@ export default function Register() {
         <div>
           <label className="label" htmlFor="address">Clinic address</label>
           <textarea id="address" className="textarea" value={form.clinic_address} onChange={set('clinic_address')} placeholder="Shop 4, Sunbeam Chambers, Bandra West, Mumbai 400050" />
+        </div>
+        <div>
+          <label className="label" htmlFor="reception-phone">Reception phone</label>
+          <div className="row gap-8">
+            <span className="phone-prefix">+91</span>
+            <input id="reception-phone" className="input" type="tel" value={form.reception_phone} onChange={set('reception_phone')} placeholder="22 2640 0000" />
+          </div>
+        </div>
+        <div>
+          <label className="label" htmlFor="reception-email">Reception email</label>
+          <input id="reception-email" className="input" type="email" value={form.reception_email} onChange={set('reception_email')} placeholder="reception@clinic.in" />
+          <p className="note">Patients see these on your carousels&apos; closing slide.</p>
         </div>
 
         <ImagePickRow

@@ -9,6 +9,8 @@ import { durationLabel, projectTypesLabel, relativeTime, statusClass } from '../
 import { CheckIcon, ExpandIcon } from './Icons';
 import { CarouselFullscreen } from './CarouselViewer';
 import TemplateSlide from './templates/TemplateSlide';
+import ClosingSlide, { closingOn } from './ClosingSlide';
+import ApprovalDialog from './ApprovalDialog';
 import { SlideCanvas, brandLockup } from './ContentStudio';
 import ExportSuccess from './ExportSuccess';
 import Loader from './Loader';
@@ -18,7 +20,6 @@ import { download, exportProjectFiles, postSlide } from '../lib/slideExport';
 const ASSET_LABELS = {
   carousel: 'Carousel', reel: 'Reel', script: 'Video script', images: 'Images', post: 'Post', caption: 'Caption',
 };
-const ALL_TAB = 'all';
 const BACKGROUND_REGENERATION_CREDITS = 2; // the backend's BACKGROUND_REGENERATION_CREDITS
 const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'project';
 
@@ -48,16 +49,22 @@ const DESTINATIONS = [
 const svgProps = { width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' };
 
 // The carousel as it will export: the studio's own canvas with the saved design, each slide
-// one panel of the whole (the background and shapes run on across them). Full screen (or a
-// click on a slide) opens it to swipe through like the real thing.
-function DesignedSlides({ slides, studio, user }) {
+// one panel of the whole (the background and shapes run on across them), then the closing
+// slide. Full screen (or a click on a slide) opens it to swipe through like the real thing.
+// Also the public review page's view of a carousel (its `studio` is the item's workspace).
+export function DesignedSlides({ slides, studio, user }) {
   const { design, kit, brand } = drawingKit(studio, user);
   const [open, setOpen] = useState(null);
   const photos = Object.fromEntries(studio.background_images.map((img) => [img.id, img.url]));
   const layout = studio.template_layout;
   const backgroundUrl = (s) => (s.background_image ? photos[s.background_image.image_id] || null : null);
   // A designed template draws its own slides; a plain carousel uses the studio canvas.
-  const canvas = (i) => (layout ? (
+  const closing = closingOn(design);
+  const count = slides.length + (closing ? 1 : 0);
+  const canvas = (i) => (i >= slides.length ? (
+    <ClosingSlide doctor={studio.doctor || user || {}} design={design} kit={kit} layout={layout}
+      last={{ slide: slides[slides.length - 1], index: slides.length - 1, count: slides.length, photoUrl: backgroundUrl(slides[slides.length - 1] || {}) }} />
+  ) : layout ? (
     <TemplateSlide layout={layout} slide={slides[i]} index={i} count={slides.length} brand={brand} design={design} kit={kit}
       pictureUrl={photos[slides[i].template?.image?.image_id] || null} backgroundUrl={backgroundUrl(slides[i])} />
   ) : (
@@ -72,20 +79,21 @@ function DesignedSlides({ slides, studio, user }) {
         </button>
       </div>
       <div className="slide-preview-grid carousel-strip">
-        {slides.map((_, i) => (
-          <div key={i} role="button" tabIndex={0} className="slide-open" aria-label={`Open slide ${i + 1} full screen`}
+        {Array.from({ length: count }, (_, i) => (
+          <div key={i} role="button" tabIndex={0} className="slide-open"
+            aria-label={i >= slides.length ? 'Open the closing slide full screen' : `Open slide ${i + 1} full screen`}
             onClick={() => setOpen(i)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpen(i))}>
             {canvas(i)}
           </div>
         ))}
       </div>
-      {open !== null && <CarouselFullscreen count={slides.length} startIndex={open} renderSlide={canvas} onClose={() => setOpen(null)} />}
+      {open !== null && <CarouselFullscreen count={count} startIndex={open} renderSlide={canvas} onClose={() => setOpen(null)} />}
     </>
   );
 }
 
 // The single post: its words over its background picture, as it exports.
-function DesignedPost({ post, studio, user }) {
+export function DesignedPost({ post, studio, user }) {
   const { design, kit, brand } = drawingKit(studio, user);
   return (
     <div className="slide-preview-grid">
@@ -141,7 +149,7 @@ function CarouselBackgroundChoice({ content, studio, busy, onPick }) {
   );
 }
 
-function AssetBody({ asset, studio, user }) {
+export function AssetBody({ asset, studio, user }) {
   const c = asset.content || {};
   if (asset.status !== 'ready') {
     return <Loader label="Generating…" />;
@@ -162,12 +170,17 @@ function AssetBody({ asset, studio, user }) {
   }
   if (c.urls) return <div className="image-grid">{c.urls.map((url) => <img key={url} src={url} alt="" />)}</div>;
   if (c.beats) {
-    return c.beats.map((b, i) => (
-      <div key={i} className="beat">
-        <span className="beat-time">{b.t}</span>
-        <div><span className="kicker">{b.label}</span><div className="beat-text">{b.text}</div></div>
-      </div>
-    ));
+    return (
+      <>
+        {asset.key === 'reel' && <p className="fine">A reel of up to 60 seconds.</p>}
+        {c.beats.map((b, i) => (
+          <div key={i} className="beat">
+            <span className="beat-time">{b.t}</span>
+            <div><span className="kicker">{b.label}</span><div className="beat-text">{b.text}</div></div>
+          </div>
+        ))}
+      </>
+    );
   }
   if (c.caption) {
     return (
@@ -194,11 +207,17 @@ export default function ProjectDetail() {
   const [studio, setStudio] = useState(null);
   const [exported, setExported] = useState(null);
   const [studioVersion, setStudioVersion] = useState(0);
+  // The doctor approving in the app instead of by email shows the review checkbox and Approve.
+  const [selfApprove, setSelfApprove] = useState(false);
+  // The approval email dialog: null, 'send' or 'resend'.
+  const [approvalDialog, setApprovalDialog] = useState(null);
   const location = useLocation();
 
   useEffect(() => {
-    projectsApi.get(id).then(setProject).catch((e) => setError(errorMessage(e)));
-  }, [id]);
+    projectsApi.get(id)
+      .then((p) => (p.draft_state ? navigate(`/create?draft=${p.id}`, { replace: true }) : setProject(p)))
+      .catch((e) => setError(errorMessage(e)));
+  }, [id, navigate]);
 
   const approvedStrategy = Boolean(project?.strategy_approved);
   const updatedAt = project?.updated_at;
@@ -209,8 +228,8 @@ export default function ProjectDetail() {
     return () => { live = false; };
   }, [id, approvedStrategy, updatedAt, studioVersion]);
 
-  // Back from a studio save: open the carousel so the saved design is what's on screen.
-  // (Also the first tab picked below; "All" leads whenever there is more than one asset.)
+  // Back from the studio: open the carousel so the saved design is what's on screen.
+  // (Also the first tab picked below whenever there is one.)
   useEffect(() => {
     if (location.state?.studioLanguage) setTab('carousel');
   }, [location.state]);
@@ -227,14 +246,17 @@ export default function ProjectDetail() {
     }
   };
 
-  const back = () => navigate('/projects');
+  // Back to wherever the project was opened from; a page opened directly (a link, a reload
+  // with no history) falls back to the projects list.
+  const back = () => (location.key !== 'default' ? navigate(-1) : navigate('/projects'));
 
   // The backend decides web vs. mobile; anything it won't open gets its message verbatim.
   const openStudio = async () => {
     setBusy('studio');
     try {
       const access = await studioApi.access();
-      if (access.available) navigate(`/projects/${id}/studio`);
+      // fromProject: the studio's back then returns to this entry instead of stacking a new one.
+      if (access.available) navigate(`/projects/${id}/studio`, { state: { fromProject: true } });
       else toast.error(access.message);
     } catch (e) {
       toast.error(errorMessage(e));
@@ -251,12 +273,15 @@ export default function ProjectDetail() {
     );
   }
 
-  const assets = project.assets || [];
-  const showAll = assets.length > 1;
-  const onAll = showAll && (tab === ALL_TAB || !assets.some((a) => a.key === tab));
-  const active = onAll ? null : assets.find((a) => a.key === tab) || assets[0];
+  // The carousel leads; the rest keep the order they were made in.
+  const assets = [...(project.assets || [])].sort((a, b) => (b.key === 'carousel') - (a.key === 'carousel'));
+  const active = assets.find((a) => a.key === tab) || assets[0];
   const allReady = assets.length > 0 && assets.every((a) => a.status === 'ready');
   const approved = ['Approved', 'Exported'].includes(project.status);
+  const awaiting = project.status === 'Awaiting Approval';
+  const inReview = project.status === 'In Review';
+  // Approving in the app: always once approved (to show it), or when the doctor chose to.
+  const showSelfApprove = approved || selfApprove;
   const toggleDest = (value) =>
     setDestinations((list) => (list.includes(value) ? list.filter((d) => d !== value) : [...list, value]));
   const deviceOn = destinations.includes('device');
@@ -274,6 +299,7 @@ export default function ProjectDetail() {
       design,
       kit,
       brand,
+      doctor: studio?.doctor || null,
       carousel: content('carousel')?.slides,
       templateLayout: studio?.template_layout || null,
       backgroundUrls: Object.fromEntries((studio?.background_images || []).map((img) => [img.id, img.url])),
@@ -305,14 +331,21 @@ export default function ProjectDetail() {
   };
 
   const regenerate = () => {
-    if (onAll) {
-      if (!window.confirm('Regenerate all content? Every asset is written again and the review reopens. This uses 12 AI credits.')) return;
-      run('regen-all', () => projectsApi.regenerateAll(project.id), 'All content regenerated.');
-      return;
-    }
     run(`regen-${active.key}`, () => projectsApi.regenerateAsset(project.id, active.key), `${ASSET_LABELS[active.key]} regenerated.`);
   };
-  const regenKey = onAll ? 'regen-all' : `regen-${active?.key}`;
+  const regenKey = `regen-${active?.key}`;
+  const approvalSent = async () => {
+    setApprovalDialog(null);
+    setSelfApprove(false);
+    try {
+      setProject(await projectsApi.get(project.id));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  const sentOn = project.approval_requested_at
+    ? new Date(project.approval_requested_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+    : null;
   // 'image' always makes new pictures (credits); 'restore' and 'gradient' are free.
   const pickBackground = async (mode) => {
     if (mode === 'image' && !window.confirm(
@@ -340,7 +373,6 @@ export default function ProjectDetail() {
       ? ['Preparing your files…', 'Drawing every slide at full size and packing them into one .zip.']
       : ['Exporting your content…', 'Sending it to your chosen destinations.'],
     studio: ['Opening the Content Studio…'],
-    'regen-all': ['Regenerating all content…', 'Writing every asset again and designing new images. This can take up to a minute.'],
     'bg-image': ['Designing new backgrounds…', 'Your slides keep their words. This can take up to a minute.'],
     'bg-gradient': ['Applying your brand gradient…'],
     'bg-restore': ['Bringing back your images…'],
@@ -366,26 +398,27 @@ export default function ProjectDetail() {
         </div>
       </section>
 
-      <section className="card">
-        <span className="kicker">Content strategy</span>
-        <div className="strategy">{project.strategy_text}</div>
-        {!project.strategy_approved && (
-          <button
-            className="btn btn-primary btn-block btn-md mt-14"
-            disabled={busy === 'strategy'}
-            onClick={() => run('strategy', () => projectsApi.approveStrategy(project.id), 'Assets generated.')}
-          >
-            {busy === 'strategy' ? 'Generating assets…' : 'Approve & generate assets'}
-          </button>
-        )}
-      </section>
+      {/* A draft whose content was never generated (the idea was saved, then generation stopped). */}
+      {!project.strategy_approved && (
+        <button
+          className="btn btn-primary btn-block btn-md"
+          disabled={busy === 'strategy'}
+          onClick={() => run('strategy', () => projectsApi.approveStrategy(project.id), 'Content generated.')}
+        >
+          {busy === 'strategy' ? 'Generating content…' : 'Generate content'}
+        </button>
+      )}
+
+      {project.approval_comment && !approved && (
+        <div className="callout-changes" role="note">
+          <span className="kicker">Doctor requested changes</span>
+          <p className="body mt-6">{project.approval_comment}</p>
+        </div>
+      )}
 
       {assets.length > 0 && (
         <section className="card">
           <div className="row gap-7 wrap" role="tablist">
-            {showAll && (
-              <button role="tab" aria-selected={onAll} className={`tab-sq ${onAll ? 'on' : ''}`} onClick={() => setTab(ALL_TAB)}>All</button>
-            )}
             {assets.map((a) => (
               <button key={a.key} role="tab" aria-selected={active?.key === a.key} className={`tab-sq ${active?.key === a.key ? 'on' : ''}`}
                 onClick={() => setTab(a.key)}>
@@ -393,22 +426,11 @@ export default function ProjectDetail() {
               </button>
             ))}
           </div>
-          {onAll ? (
-            assets.map((a) => (
-              <div key={a.key} className="asset-section">
-                <span className="kicker">
-                  {ASSET_LABELS[a.key] || a.key}{a.key === 'script' && project.video_seconds ? ` · ${durationLabel(project.video_seconds)}` : ''}
-                </span>
-                <div className="mt-8"><AssetBody asset={a} studio={studio} user={user} /></div>
-                {a.key === 'carousel' && backgroundChoice}
-              </div>
-            ))
-          ) : (
-            <div className="mt-12">
-              {active && <AssetBody asset={active} studio={studio} user={user} />}
-              {active?.key === 'carousel' && backgroundChoice}
-            </div>
-          )}
+          <div className="mt-12">
+            {active?.key === 'script' && project.video_seconds && <p className="fine">A {durationLabel(project.video_seconds)} video.</p>}
+            {active && <AssetBody asset={active} studio={studio} user={user} />}
+            {active?.key === 'carousel' && backgroundChoice}
+          </div>
           {/* Video scripts now come with a caption; one made before that can add it. */}
           {project.content_type === 'Video script' && !assets.some((a) => a.key === 'caption') && (
             <button className="btn btn-tinted btn-block btn-md mt-14" disabled={busy !== null}
@@ -416,9 +438,9 @@ export default function ProjectDetail() {
               Add a caption · 4 credits
             </button>
           )}
-          {(onAll || active) && (
+          {active && (
             <button className="btn btn-secondary btn-block btn-md mt-14" disabled={busy === regenKey} onClick={regenerate}>
-              {busy === regenKey ? 'Regenerating…' : onAll ? 'Regenerate all content' : `Regenerate ${(ASSET_LABELS[active.key] || active.key).toLowerCase()}`}
+              {busy === regenKey ? 'Regenerating…' : `Regenerate ${(ASSET_LABELS[active.key] || active.key).toLowerCase()}`}
             </button>
           )}
         </section>
@@ -427,6 +449,28 @@ export default function ProjectDetail() {
       {project.strategy_approved && (
         <>
           <div className="banner banner-warn">Educational content only. Review clinical accuracy before publishing.</div>
+          {awaiting && (
+            <section className="card approval-card">
+              <span className="kicker kicker-brand">Awaiting approval</span>
+              <p className="body mt-6">
+                {project.approval_sent_to ? `Sent to ${project.approval_sent_to}` : 'Sent to the doctor'} for approval{sentOn ? ` on ${sentOn}` : ''}.
+                You can still approve it yourself.
+              </p>
+              <div className="row gap-8 mt-12 wrap">
+                <button className="btn btn-secondary btn-sm" onClick={() => setApprovalDialog('resend')}>Resend</button>
+                {!selfApprove && <button className="btn btn-tinted btn-sm" onClick={() => setSelfApprove(true)}>Approve myself</button>}
+              </div>
+            </section>
+          )}
+          {inReview && allReady && !selfApprove && (
+            <section className="card approval-card">
+              <span className="kicker">Approval</span>
+              <p className="body mt-6">Send the content to the doctor to review and approve by email, or approve it here if you are the doctor.</p>
+              <button className="btn btn-primary btn-block btn-md mt-12" onClick={() => setApprovalDialog('send')}>Send to doctor for approval</button>
+              <button className="btn btn-secondary btn-block btn-md mt-8" onClick={() => setSelfApprove(true)}>Skip, I&apos;m the doctor</button>
+            </section>
+          )}
+          {showSelfApprove && (<>
           <button
             className={`check ${project.reviewed ? 'on' : ''}`}
             disabled={approved || busy === 'review'}
@@ -449,6 +493,7 @@ export default function ProjectDetail() {
           >
             {approved ? 'Approved' : project.reviewed ? 'Approve content' : 'Approve (confirm review first)'}
           </button>
+          </>)}
           {hasCarousel && (
             <button className="btn btn-tinted btn-block btn-md" disabled={busy === 'studio'} onClick={openStudio}>
               {busy === 'studio' ? 'Opening…' : 'Web Content Studio'}
@@ -498,6 +543,9 @@ export default function ProjectDetail() {
 
       {working && <Loader overlay label={working[0]} sub={working[1]} />}
       {exported !== null && <ExportSuccess destinations={exported} onDone={() => navigate('/projects')} />}
+      {approvalDialog && (
+        <ApprovalDialog projects={[project]} resend={approvalDialog === 'resend'} onSent={approvalSent} onClose={() => setApprovalDialog(null)} />
+      )}
     </Layout>
   );
 }
