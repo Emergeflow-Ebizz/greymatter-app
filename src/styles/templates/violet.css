@@ -1,0 +1,35 @@
+/* ================= Violet Highlight ================= */
+.tpl-violet { color: #0A0A0A; }
+.tpl-violet.mode-template { background-color: #F0F0F0; }
+.tpl-violet .tpl-corner-row { left: 54px; right: 55px; }
+.tpl-violet .tpl-corner-row.top { top: 43px; }
+.tpl-violet .tpl-corner-row.bottom { bottom: 44px; }
+.vi-progress { color: #5E17EB; }
+.vi-track { fill: #D6C8F2; }
+.vi-name { font: 400 14px var(--tpl-body), sans-serif; white-space: nowrap; }
+.vi-site { font: italic 400 14px var(--tpl-body), sans-serif; white-space: nowrap; }
+.vi-tag { font: 700 14.5px var(--tpl-body), sans-serif; color: #5E17EB; white-space: nowrap; }
+.vi-swipe { font: italic 700 15px var(--tpl-body), sans-serif; white-space: nowrap; }
+.vi-bookmark { display: block; color: #5E17EB; }
+
+.vi-title-box { width: 400px; }
+.vi-title { font: 700 1em/.93 var(--tpl-heading), sans-serif; letter-spacing: -.01em; overflow-wrap: normal; }
+.vi-accent { color: #5E17EB; }
+.vi-tip-title .vi-accent { display: block; }
+.vi-hero { position: absolute; left: 72px; width: 400px; }
+.vi-cover { top: 258px; }
+.vi-end { top: 268px; }
+.vi-hero .vi-title-box { max-height: 200px; }
+.vi-sticker {
+  position: absolute; right: 28px; bottom: -46px; max-width: 260px; padding: 2px 22px 6px; border-radius: 999px;
+  background: #5E17EB; color: #FFFFFF; transform: rotate(-3deg); white-space: nowrap;
+  box-shadow: 3px 3px 0 #4A23B8, 7px 7px 0 rgba(94, 23, 235, .28);
+}
+.vi-sticker-text { font: 400 1em/1.2 var(--tpl-body), sans-serif; }
+.vi-tip { position: absolute; left: 72px; top: 230px; width: 400px; display: flex; flex-direction: column; }
+.vi-tip .vi-title-box { max-height: 160px; }
+.vi-body-box { margin-top: 20px; padding-left: 5px; width: 330px; max-height: 100px; }
+.vi-body { font: 400 1em/1.22 var(--tpl-heading), sans-serif; }
+
+.tpl-violet.ink-light :is(.vi-title, .vi-body, .vi-name, .vi-site, .vi-swipe, .vi-tag, .vi-bookmark, .vi-accent, .vi-progress) { color: #FFFFFF; }
+.tpl-violet.ink-light .vi-track { fill: rgba(255, 255, 255, .3); }

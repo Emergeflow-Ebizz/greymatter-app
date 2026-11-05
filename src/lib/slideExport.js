@@ -266,19 +266,21 @@ function drawSlide({ slide, index, count = 1, design, kit, brand, images, photo,
     ctx.globalAlpha = 1;
   }
 
-  ctx.font = `600 ${m.footer}px Manrope, sans-serif`;
-  const footerLeft = ['bl'].includes(design.photo_position) ? m.pad * 1.5 + m.photo
-    : ['bl'].includes(design.logo_position) ? m.pad * 1.5 + m.logo : m.pad;
-  const footer = elements.footer?.text ?? brand.footer;
-  const footerBottom = h - m.pad - m.photo / 2 + m.footer / 2;
-  ctx.textAlign = 'left';
-  drawElement(ctx, elements.footer, { x: footerLeft, y: footerBottom - m.footer, w: ctx.measureText(footer).width, h: m.footer }, w, h, (over) => {
-    ctx.fillStyle = over || color;
-    ctx.globalAlpha = 0.85;
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(footer, footerLeft, footerBottom);
-  });
-  ctx.globalAlpha = 1;
+  if (design.doctor_name !== false) {
+    ctx.font = `600 ${m.footer}px Manrope, sans-serif`;
+    const footerLeft = ['bl'].includes(design.photo_position) ? m.pad * 1.5 + m.photo
+      : ['bl'].includes(design.logo_position) ? m.pad * 1.5 + m.logo : m.pad;
+    const footer = elements.footer?.text ?? brand.footer;
+    const footerBottom = h - m.pad - m.photo / 2 + m.footer / 2;
+    ctx.textAlign = 'left';
+    drawElement(ctx, elements.footer, { x: footerLeft, y: footerBottom - m.footer, w: ctx.measureText(footer).width, h: m.footer }, w, h, (over) => {
+      ctx.fillStyle = over || color;
+      ctx.globalAlpha = 0.85;
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(footer, footerLeft, footerBottom);
+    });
+    ctx.globalAlpha = 1;
+  }
 
   const badgeBox = (corner, size) => ({ ...cornerOrigin(corner, size, w, h, m.pad), w: size, h: size });
   if (design.logo_position !== 'hidden') {

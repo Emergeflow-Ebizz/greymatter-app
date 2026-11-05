@@ -120,8 +120,8 @@ function Takeaway() {
 const SLIDES = [Cover, WhatItDoes, SideBySide, Takeaway];
 
 export default function Pastel() {
-  const { index } = useTemplate();
-  const Slide = SLIDES[index] || Takeaway;
+  const { layout } = useTemplate();
+  const Slide = SLIDES[layout] || Takeaway;
   return (
     <>
       <Background />

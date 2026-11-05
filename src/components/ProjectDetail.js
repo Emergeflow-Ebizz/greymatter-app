@@ -186,12 +186,15 @@ export function AssetBody({ asset, studio, user }) {
     return (
       <>
         <p className="caption-text">{c.caption}</p>
-        <p className="hashtags">{(c.hashtags || []).map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')}</p>
       </>
     );
   }
   return <p className="fine mt-8">No preview available for this asset.</p>;
 }
+
+// Sending content to the doctor to approve by email is switched off for now: the doctor
+// approves here (the review checkbox, then Approve & export).
+const EMAIL_APPROVAL = false;
 
 export default function ProjectDetail() {
   const { id } = useParams();
@@ -281,7 +284,7 @@ export default function ProjectDetail() {
   const awaiting = project.status === 'Awaiting Approval';
   const inReview = project.status === 'In Review';
   // Approving in the app: always once approved (to show it), or when the doctor chose to.
-  const showSelfApprove = approved || selfApprove;
+  const showSelfApprove = approved || selfApprove || !EMAIL_APPROVAL;
   const toggleDest = (value) =>
     setDestinations((list) => (list.includes(value) ? list.filter((d) => d !== value) : [...list, value]));
   const deviceOn = destinations.includes('device');
@@ -306,7 +309,7 @@ export default function ProjectDetail() {
       post: content('post'),
       images: content('images')?.urls,
       caption: caption?.caption,
-      hashtags: caption?.hashtags,
+      hashtags: [],
       scripts: { 'reel-script': content('reel')?.beats, 'video-script': content('script')?.beats },
     });
     download(zip, `${slug(project.name)}-docore.zip`);
@@ -448,8 +451,7 @@ export default function ProjectDetail() {
 
       {project.strategy_approved && (
         <>
-          <div className="banner banner-warn">Educational content only. Review clinical accuracy before publishing.</div>
-          {awaiting && (
+          {EMAIL_APPROVAL && awaiting && (
             <section className="card approval-card">
               <span className="kicker kicker-brand">Awaiting approval</span>
               <p className="body mt-6">
@@ -462,7 +464,7 @@ export default function ProjectDetail() {
               </div>
             </section>
           )}
-          {inReview && allReady && !selfApprove && (
+          {EMAIL_APPROVAL && inReview && allReady && !selfApprove && (
             <section className="card approval-card">
               <span className="kicker">Approval</span>
               <p className="body mt-6">Send the content to the doctor to review and approve by email, or approve it here if you are the doctor.</p>
@@ -478,20 +480,20 @@ export default function ProjectDetail() {
           >
             <span className="check-box">{project.reviewed && <CheckIcon width={13} height={13} strokeWidth={3} />}</span>
             <div>
-              <div className="row-title" style={{ lineHeight: 1.4 }}>I have reviewed this content for clinical accuracy</div>
+              <div className="row-title" style={{ lineHeight: 1.4 }}>Clinical approval</div>
               <div className="row-sub">
                 {approved
                   ? 'This content is approved. Regenerating any asset reopens the review.'
-                  : 'Approval unlocks only after you confirm the review.'}
+                  : 'I have reviewed this content and approve it.'}
               </div>
             </div>
           </button>
           <button
             className="btn btn-approve btn-block btn-lg"
             disabled={approved || !project.reviewed || !allReady || busy === 'approve'}
-            onClick={() => run('approve', () => projectsApi.approve(project.id), 'Approved. Export is now available.')}
+            onClick={() => run('approve', () => projectsApi.approve(project.id), 'Approved. Choose where to export it below.')}
           >
-            {approved ? 'Approved' : project.reviewed ? 'Approve content' : 'Approve (confirm review first)'}
+            {approved ? 'Approved' : project.reviewed ? 'Approve & export' : 'Approve & export (tick clinical approval first)'}
           </button>
           </>)}
           {hasCarousel && (

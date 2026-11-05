@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from 'react';
-import { Movable, T, useElementColor, useTemplate } from './parts';
+import { useRef } from 'react';
+import { Movable, T, useElementColor, useFit, useTemplate } from './parts';
 
 // Calm Circles: soft grey with big sky-blue and teal circles cut by the slide edges (each
 // carries on into the next slide), tall condensed headlines, a thin rule and a round arrow.
@@ -25,9 +25,9 @@ const RADIUS = 337;
 const RULE_Y = [579, 96, 579, 96];
 
 function Background() {
-  const { index } = useTemplate();
+  const { index, layout } = useTemplate();
   const color = useElementColor('bg-shapes');
-  const circles = CIRCLES[index % CIRCLES.length];
+  const circles = CIRCLES[layout % CIRCLES.length];
   return (
     <Movable id="bg-shapes" kind="shape">
       <svg className="tpl-across tpl-bg" width="540" height="675" viewBox="0 0 540 675" style={{ left: 0, top: 0 }} aria-hidden="true" focusable="false">
@@ -47,9 +47,9 @@ function Background() {
 }
 
 function Chrome() {
-  const { index } = useTemplate();
+  const { layout } = useTemplate();
   const lineColor = useElementColor('rule');
-  const y = RULE_Y[index % RULE_Y.length];
+  const y = RULE_Y[layout % RULE_Y.length];
   return (
     <>
       <Movable id="rule" kind="line">
@@ -66,35 +66,6 @@ function Chrome() {
       </Movable>
     </>
   );
-}
-
-// Shrinks the box's text from `max` until its block fits the box (long words included), again
-// once the web font has loaded and while it's typed into. The block is measured, not the box's
-// scroll size: the condensed headline's glyphs run a little past its tight line height.
-function useFit(ref, deps, max, min) {
-  useLayoutEffect(() => {
-    const box = ref.current;
-    if (!box) return undefined;
-    let alive = true;
-    const fit = () => {
-      if (!alive) return;
-      const text = box.firstElementChild;
-      if (!text) return;
-      let size = max;
-      box.style.fontSize = `${size}px`;
-      while (size > min && (text.offsetHeight > box.clientHeight + 1 || text.scrollWidth > box.clientWidth + 1)) {
-        size -= 2;
-        box.style.fontSize = `${size}px`;
-      }
-    };
-    fit();
-    document.fonts?.ready.then(fit);
-    box.addEventListener('input', fit);
-    return () => {
-      alive = false;
-      box.removeEventListener('input', fit);
-    };
-  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 function Title({ as = 'h2', className, max, min = 40 }) {
@@ -121,9 +92,9 @@ function Cover() {
 }
 
 function Tip() {
-  const { index } = useTemplate();
+  const { layout } = useTemplate();
   return (
-    <div className={`c-tip c-tip-${index + 1}`}>
+    <div className={`c-tip c-tip-${layout + 1}`}>
       <Title className="c-title-tip" max={100} />
       <Body />
     </div>

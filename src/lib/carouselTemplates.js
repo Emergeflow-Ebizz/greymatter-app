@@ -6,6 +6,15 @@
 // (1080x1350). `sample` is each template's placeholder content: it fills the template picker,
 // and an empty field shows its sample as a faded hint while editing, so a slide never looks blank.
 
+import mono from './templateMeta/mono';
+import violet from './templateMeta/violet';
+import serif from './templateMeta/serif';
+import circled from './templateMeta/circled';
+import bloom from './templateMeta/bloom';
+import phone from './templateMeta/phone';
+import sunrise from './templateMeta/sunrise';
+import note from './templateMeta/note';
+
 export const TEMPLATE_WIDTH = 540;
 export const TEMPLATE_HEIGHT = 675;
 
@@ -182,6 +191,15 @@ export const TEMPLATES = {
       { title: 'Mindful awareness', body: 'Notice your thoughts and feelings. Awareness helps you respond rather than react.' },
     ],
   },
+  // Each in its own file (lib/templateMeta), drawn by its component in components/templates.
+  mono,
+  violet,
+  serif,
+  circled,
+  bloom,
+  phone,
+  sunrise,
+  note,
 };
 
 export const TEMPLATE_KEYS = Object.keys(TEMPLATES);

@@ -220,38 +220,20 @@ describe('approval', () => {
     expect(screen.queryByRole('button', { name: /Regenerate all content/ })).not.toBeInTheDocument();
   });
 
-  it('sends In Review content to the doctor by email', async () => {
+  it('approves in the app: no email step, clinical approval, then Approve & export', async () => {
     render7(project({ slides: words }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Send to doctor for approval' }));
-    // The in-app approval waits behind "Skip, I'm the doctor".
-    expect(screen.queryByRole('button', { name: /Approve content|Approve \(confirm/ })).not.toBeInTheDocument();
-    const dialog = screen.getByRole('dialog', { name: 'Send for approval' });
-    expect(within(dialog).getByText('rao@clinic.in')).toBeInTheDocument();
-    fireEvent.change(within(dialog).getByLabelText(/Message/), { target: { value: 'Check slide 2' } });
-    approvalsApi.send.mockResolvedValue({ id: 1, project_ids: [7], sent_to: 'rao@clinic.in', expires_at: '2026-11-16T00:00:00Z' });
-    projectsApi.get.mockResolvedValue({
-      ...project({ slides: words }), status: 'Awaiting Approval', approval_sent_to: 'rao@clinic.in', approval_requested_at: '2026-11-02T10:00:00Z',
-    });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
-    await waitFor(() => expect(approvalsApi.send).toHaveBeenCalledWith([7], { email: '', message: 'Check slide 2' }));
-    expect(await screen.findByText(/Sent to rao@clinic.in for approval on 2 Nov 2026/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Resend' })).toBeInTheDocument();
+    expect(await screen.findByText('Clinical approval')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send to doctor for approval' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Educational/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Approve & export \(tick clinical approval first\)/ })).toBeDisabled();
   });
 
-  it("can skip the email: I'm the doctor", async () => {
-    render7(project({ slides: words }));
-    fireEvent.click(await screen.findByRole('button', { name: "Skip, I'm the doctor" }));
-    expect(screen.getByText('I have reviewed this content for clinical accuracy')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Approve (confirm review first)' })).toBeDisabled();
-  });
-
-  it('shows the doctor\'s change request, and a sent-to fallback while awaiting approval', async () => {
+  it('shows the doctor\'s change request, and no email approval while awaiting it', async () => {
     render7({ ...project({ slides: words }), status: 'Awaiting Approval', approval_sent_to: null, approval_comment: 'Fix slide 2' });
     expect(await screen.findByText('Doctor requested changes')).toBeInTheDocument();
     expect(screen.getByText('Fix slide 2')).toBeInTheDocument();
-    expect(screen.getByText(/Sent to the doctor for approval/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Approve myself' }));
-    expect(screen.getByText('I have reviewed this content for clinical accuracy')).toBeInTheDocument();
+    expect(screen.queryByText(/Sent to the doctor for approval/)).not.toBeInTheDocument();
+    expect(screen.getByText('Clinical approval')).toBeInTheDocument();
   });
 
   it('a draft that was never generated offers just Generate content', async () => {

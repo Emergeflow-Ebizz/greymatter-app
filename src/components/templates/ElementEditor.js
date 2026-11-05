@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { isPlainElement } from './parts';
+import { FONTS, loadFontCss } from '../../lib/studioFonts';
 
 // Studio editing of a slide's design elements (see Movable in parts.js): a press selects an
 // element and drags it, the outline's corners scale it, and a small toolbar recolours,
@@ -9,6 +10,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round = (v, step) => Math.round(v / step) * step;
 export const SCALE_LIMITS = [0.3, 3];
 export const MAX_ELEMENT_TEXT = 300;
+export const SIZE_LIMITS = [6, 240];
 
 const LABELS = {
   kicker: 'Kicker', title: 'Title', body: 'Body text', note: 'Note', quote: 'Quote', cta: 'Call to action', logo: 'Clinic logo',
@@ -122,7 +124,8 @@ export function ElementOverlay({ frameRef, rootRef, id, elements, onChange, onSe
   const [box, setBox] = useState(null);
   const [kind, setKind] = useState('shape');
   const [textOpen, setTextOpen] = useState(false);
-  const [current, setCurrent] = useState({ color: '#0D519B', text: '' });
+  const [current, setCurrent] = useState({ color: '#0D519B', text: '', size: 16, font: '' });
+  const [typeable, setTypeable] = useState(false);
   const state = useRef(null);
   state.current = { elements, onSelect, onChange };
   const el = elements?.[id] || {};
@@ -143,7 +146,11 @@ export function ElementOverlay({ frameRef, rootRef, id, elements, onChange, onSe
       frameWidth: F.width, frameHeight: F.height,
     });
     setKind(node.dataset.elKind || 'shape');
-    setCurrent({ color: toHex(getComputedStyle(node).color), text: node.textContent.trim() });
+    const cs = getComputedStyle(node);
+    const font = cs.fontFamily.split(',')[0].replace(/["']/g, '').trim();
+    setCurrent({ color: toHex(cs.color), text: node.textContent.trim(), size: Math.round(parseFloat(cs.fontSize) || 16), font });
+    // Typeface and size: for words on a designed template slide.
+    setTypeable(Boolean(rootRef.current?.classList.contains('tpl')) && ['text', 'block'].includes(node.dataset.elKind));
   }, [id, version, frameRef, rootRef, JSON.stringify(el)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => setTextOpen(false), [id]);
@@ -151,6 +158,11 @@ export function ElementOverlay({ frameRef, rootRef, id, elements, onChange, onSe
   if (!box) return null;
   const set = (patch) => onChange(id, { ...el, ...patch });
   const scaleBy = (step) => set({ scale: round(clamp((el.scale ?? 1) + step, ...SCALE_LIMITS), 0.05) });
+  const sizeBy = (step) => set({ size: clamp(Math.round((el.size || current.size) + step), ...SIZE_LIMITS) });
+  const pickFont = (font) => {
+    if (font) loadFontCss([font]);
+    set({ font: font || null });
+  };
 
   const startScale = (e) => {
     e.stopPropagation();
@@ -177,7 +189,7 @@ export function ElementOverlay({ frameRef, rootRef, id, elements, onChange, onSe
 
   const above = box.top > 46;
   const toolbarStyle = {
-    left: clamp(box.left, 4, Math.max(4, box.frameWidth - 250)),
+    left: clamp(box.left, 4, Math.max(4, box.frameWidth - (typeable ? 430 : 250))),
     top: above ? box.top - 40 : Math.min(box.top + box.height + 6, box.frameHeight - 38),
   };
   const colourable = kind !== 'image';
@@ -199,6 +211,17 @@ export function ElementOverlay({ frameRef, rootRef, id, elements, onChange, onSe
         )}
         {kind === 'text' && (
           <button type="button" className={textOpen ? 'on' : ''} aria-pressed={textOpen} onClick={() => setTextOpen((o) => !o)}>Text</button>
+        )}
+        {typeable && (
+          <>
+            <select className="el-font" aria-label="Typeface" title="Typeface" value={el.font || ''} onChange={(e) => pickFont(e.target.value)}>
+              <option value="">{current.font && !el.font ? `${current.font} (template)` : 'Template typeface'}</option>
+              {FONTS.map((f) => <option key={f} value={f}>{f}</option>)}
+            </select>
+            <button type="button" aria-label="Smaller text" title="Smaller text" onClick={() => sizeBy(-2)}>A-</button>
+            <span className="el-size" aria-label="Text size">{el.size || current.size}</span>
+            <button type="button" aria-label="Larger text" title="Larger text" onClick={() => sizeBy(2)}>A+</button>
+          </>
         )}
         <button type="button" onClick={() => { set({ hidden: true }); onSelect(null); }}>Hide</button>
         <button type="button" disabled={isPlainElement(el)} onClick={() => onChange(id, null)}>Reset</button>
@@ -233,7 +256,10 @@ export function withElement(slide, id, el) {
   const elements = { ...(slide.elements || {}) };
   if (isPlainElement(el)) delete elements[id];
   else {
-    const clean = { dx: el.dx || 0, dy: el.dy || 0, scale: el.scale ?? 1, hidden: Boolean(el.hidden), color: el.color || null, text: el.text ?? null };
+    const clean = {
+      dx: el.dx || 0, dy: el.dy || 0, scale: el.scale ?? 1, hidden: Boolean(el.hidden), color: el.color || null, text: el.text ?? null,
+      font: el.font || null, size: el.size || null,
+    };
     elements[id] = clean;
   }
   return { ...slide, elements };

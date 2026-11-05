@@ -1,4 +1,4 @@
-import { Across, Avatar, Icon, Logo, Movable, Pic, T, cycleIcon, doctorName, doctorRole, pad, useTemplate } from './parts';
+import { Across, Avatar, Icon, Logo, Movable, Pic, T, cycleIcon, doctorName, doctorRole, pad, showsDoctorName, useTemplate } from './parts';
 
 // Vital Signs: a dark monitor with a running ECG trace, monospace labels and neon readings.
 const ACCENTS = ['#3BE8A0', '#F5B841', '#3BC7F0', '#F06B8F'];
@@ -13,7 +13,7 @@ function ecg(width, y) {
 }
 
 function Chrome({ last }) {
-  const { index, count, brand } = useTemplate();
+  const { index, count, brand, design } = useTemplate();
   return (
     <>
       <div className="v-top">
@@ -34,7 +34,7 @@ function Chrome({ last }) {
         {index > 0 && !last && <T path="note" className="v-footnote" />}
         {last && (
           <>
-            <Movable id="reviewed" kind="block"><span className="v-reviewed"><Avatar /> Reviewed by {doctorName(brand)}, {doctorRole(brand)}</span></Movable>
+            {showsDoctorName(design) && <Movable id="reviewed" kind="block"><span className="v-reviewed"><Avatar /> Reviewed by {doctorName(brand)}, {doctorRole(brand)}</span></Movable>}
             <Movable id="disclaimer" kind="text"><span className="v-disclaimer">General information, not medical advice</span></Movable>
           </>
         )}
@@ -134,8 +134,8 @@ function Card() {
 const SLIDES = [Cover, Steps, Ranges, Card];
 
 export default function Vitals() {
-  const { index, count } = useTemplate();
-  const Slide = SLIDES[index] || Card;
+  const { index, layout, count } = useTemplate();
+  const Slide = SLIDES[layout] || Card;
   return (
     <>
       <Chrome last={index === count - 1 && index > 0} />

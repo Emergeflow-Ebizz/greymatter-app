@@ -154,7 +154,7 @@ it('selects a design element, hides it, and brings it back from the hidden list'
   expect(screen.getByText('Hidden elements')).toBeInTheDocument();
 
   await waitFor(() => expect(studioApi.save).toHaveBeenCalledTimes(1), AUTOSAVE);
-  expect(studioApi.save.mock.calls[0][1].slides[0].elements.tag).toEqual({ dx: 0, dy: 0, scale: 1.1, hidden: true, color: null, text: null });
+  expect(studioApi.save.mock.calls[0][1].slides[0].elements.tag).toEqual({ dx: 0, dy: 0, scale: 1.1, hidden: true, color: null, text: null, font: null, size: null });
 
   fireEvent.click(screen.getByRole('button', { name: 'Show' }));
   expect(screen.queryByText('Hidden elements')).not.toBeInTheDocument();

@@ -22,6 +22,16 @@ describe('every template draws all four slides from its fields', () => {
   });
 });
 
+it('a longer carousel draws a slide in its stored layout, numbered by its own place', () => {
+  // Slide 6 of 7 in Pastel reuses the second design (layout 1).
+  const slide = { ...slideOf('pastel', 1), template: { ...slideOf('pastel', 1).template, layout: 1 } };
+  const { container } = render(<TemplateSlide layout="pastel" slide={slide} index={5} count={7} />);
+  expect(container.querySelector('.tpl-pastel.tpl-s2')).not.toBeNull();
+  expect(screen.getByText(TEMPLATES.pastel.sample[1].title)).toBeInTheDocument();
+  expect(screen.getByText('06 / 07')).toBeInTheDocument();
+  expect(screen.getByLabelText('Slide 6 of 7')).toBeInTheDocument();
+});
+
 it('edits any text in place: Enter keeps it, Esc puts it back', () => {
   const onChange = jest.fn();
   const slide = slideOf('vitals', 0);

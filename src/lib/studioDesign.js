@@ -208,7 +208,7 @@ export function brandGradient(brandPreferences) {
 
 // The backend's StudioDesign defaults, for drawing before a project has a saved design.
 export const DEFAULT_DESIGN = {
-  background: { kind: 'template' }, text_color: 'auto', font_family: 'Sora', font_size: 27, photo_position: 'br', logo_position: 'tr',
+  background: { kind: 'template' }, text_color: 'auto', font_family: 'Sora', font_size: 27, photo_position: 'br', logo_position: 'tr', doctor_name: true,
 };
 
 export const DEFAULT_LAYOUT = { x: 8, y: 40 };

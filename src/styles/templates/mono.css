@@ -1,0 +1,26 @@
+/* ================= Mono Bold ================= */
+.tpl-mono { color: #0A0A0A; }
+.tpl-mono.mode-template { background-color: #F0F0F0; }
+.tpl-mono .tpl-corner-row { left: 54px; right: 55px; }
+.tpl-mono .tpl-corner-row.top { top: 43px; }
+.tpl-mono .tpl-corner-row.bottom { bottom: 44px; }
+.mo-ring { color: #F7F7F7; }
+.mo-number text { font: 700 292px var(--tpl-heading), sans-serif; letter-spacing: -.02em; }
+.mo-name, .mo-site { font: 400 14px var(--tpl-body), sans-serif; white-space: nowrap; }
+.mo-tag { font: 700 14.5px var(--tpl-body), sans-serif; white-space: nowrap; }
+.mo-swipe { font: italic 700 16px var(--tpl-body), sans-serif; white-space: nowrap; letter-spacing: .01em; }
+.mo-bookmark { display: block; color: #222226; }
+
+.mo-title-box { position: absolute; left: 54px; width: 430px; }
+.mo-title { font: 400 1em/.92 var(--tpl-heading), sans-serif; text-transform: uppercase; letter-spacing: -.005em; overflow-wrap: normal; }
+.mo-light { font-weight: 300; }
+.mo-bold { font-weight: 700; }
+.mo-cover { top: 166px; height: 360px; }
+.mo-end { top: 200px; height: 300px; }
+.mo-tip-title .mo-bold, .mo-end .mo-bold { display: block; }
+.mo-tip { position: absolute; left: 54px; top: 200px; width: 430px; display: flex; flex-direction: column; }
+.mo-tip .mo-title-box { position: static; max-height: 140px; }
+.mo-body-box { margin-top: 20px; width: 380px; max-height: 120px; }
+.mo-body { font: italic 300 1em/1.14 var(--tpl-body), sans-serif; }
+
+.tpl-mono.ink-light :is(.mo-title, .mo-body, .mo-name, .mo-site, .mo-tag, .mo-swipe, .mo-bookmark) { color: #FFFFFF; }

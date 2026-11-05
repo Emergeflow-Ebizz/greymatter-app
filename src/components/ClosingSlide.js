@@ -23,6 +23,14 @@ const TEMPLATE_PALETTE = {
   pastel: { ink: '#2A1F5C', accent: '#5B3FD9', soft: 'rgba(255, 255, 255, .6)' },
   snapshot: { ink: '#FFFFFF', accent: '#C8F031', soft: 'rgba(255, 255, 255, .08)' },
   circles: { ink: '#111111', accent: '#3B71BF', soft: 'rgba(59, 113, 191, .1)' },
+  mono: { ink: '#0A0A0A', accent: '#0A0A0A', soft: 'rgba(10, 10, 10, .06)' },
+  violet: { ink: '#0A0A0A', accent: '#5E17EB', soft: 'rgba(94, 23, 235, .1)' },
+  serif: { ink: '#000000', accent: '#8C52FF', soft: 'rgba(140, 82, 255, .08)' },
+  circled: { ink: '#333333', accent: '#4E8A12', soft: 'rgba(193, 255, 114, .18)' },
+  bloom: { ink: '#4A4848', accent: '#E07E3C', soft: 'rgba(207, 224, 88, .18)' },
+  phone: { ink: '#0B0B0B', accent: '#0B0B0B', soft: 'rgba(11, 11, 11, .06)' },
+  sunrise: { ink: '#111111', accent: '#B9870A', soft: 'rgba(234, 174, 18, .12)' },
+  note: { ink: '#E5733F', accent: '#E5733F', soft: 'rgba(229, 115, 63, .1)' },
 };
 
 const luminance = (hex) => {

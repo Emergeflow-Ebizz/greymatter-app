@@ -21,12 +21,6 @@ const NAV = [
   { to: '/settings', label: 'Settings', Icon: SettingsIcon },
 ];
 
-// The sidebar's collapsed state is a per-browser convenience, remembered across pages.
-const COLLAPSED_KEY = 'medscribe.sidebarCollapsed';
-const readCollapsed = () => {
-  try { return localStorage.getItem(COLLAPSED_KEY) === '1'; } catch { return false; }
-};
-
 // Where each notification's go_target leads.
 const GO_TARGETS = {
   pricing: '/settings/pricing',
@@ -175,13 +169,12 @@ function NotificationsDialog({ items, onRead, onReadAll, onClose }) {
 
 // `fill`: the page takes exactly the viewport height and scrolls inside itself (the Content
 // Studio's side columns) instead of the whole page scrolling. Desktop only - see app.css.
-export default function Layout({ kicker, title, onBack, full = false, fill = false, children }) {
+// `sidebarClosed`: the sidebar starts collapsed (the Content Studio, to give the editor room);
+// every other page opens with it expanded.
+export default function Layout({ kicker, title, onBack, full = false, fill = false, sidebarClosed = false, children }) {
   const { user } = useAuth();
-  const [collapsed, setCollapsed] = useState(readCollapsed);
-  const toggleSidebar = () => setCollapsed((c) => {
-    try { localStorage.setItem(COLLAPSED_KEY, c ? '0' : '1'); } catch { /* still toggles for this page */ }
-    return !c;
-  });
+  const [collapsed, setCollapsed] = useState(sidebarClosed);
+  const toggleSidebar = () => setCollapsed((c) => !c);
   const [overlay, setOverlay] = useState(null);
   const [notifications, setNotifications] = useState([]);
 
