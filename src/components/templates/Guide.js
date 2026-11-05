@@ -1,4 +1,4 @@
-import { Across, Avatar, Icon, Logo, Movable, Pic, T, cycleIcon, doctorName, doctorRole, pad, useTemplate } from './parts';
+import { Across, Avatar, Icon, Logo, Movable, Pic, T, cycleIcon, doctorName, doctorRole, pad, showsDoctorName, useTemplate } from './parts';
 
 // Health Guide: warm off-white, sage green and a serif headline, with one calm wave running
 // under every slide to a ring at the end.
@@ -14,7 +14,7 @@ function Background() {
 }
 
 function Chrome() {
-  const { index, count, brand } = useTemplate();
+  const { index, count, brand, design } = useTemplate();
   const last = index === count - 1;
   return (
     <>
@@ -34,7 +34,7 @@ function Chrome() {
       <div className="g-foot">
         {index === 0 && <Movable id="swipe" kind="text"><span className="g-swipe">SWIPE TO READ</span></Movable>}
         {index > 0 && !last && <T path="note" className="g-footnote" />}
-        {last && <Movable id="reviewed" kind="block"><span className="g-reviewed">Reviewed by {doctorName(brand)}, {doctorRole(brand)} <Avatar /></span></Movable>}
+        {last && showsDoctorName(design) && <Movable id="reviewed" kind="block"><span className="g-reviewed">Reviewed by {doctorName(brand)}, {doctorRole(brand)} <Avatar /></span></Movable>}
       </div>
     </>
   );
@@ -112,8 +112,8 @@ function Takeaway() {
 const SLIDES = [Cover, Table, Ways, Takeaway];
 
 export default function Guide() {
-  const { index } = useTemplate();
-  const Slide = SLIDES[index] || Takeaway;
+  const { layout } = useTemplate();
+  const Slide = SLIDES[layout] || Takeaway;
   return (
     <>
       <Background />

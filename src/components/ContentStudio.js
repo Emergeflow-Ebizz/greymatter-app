@@ -261,9 +261,11 @@ export function SlideCanvas({
         )}
       </div>
 
-      <Movable id="footer" kind="text">
-        <span className="slide-footer" style={{ left: footerLeft, fontSize: m.footer, bottom: m.pad + m.photo / 2 - m.footer * 0.6 }}>{brand.footer}</span>
-      </Movable>
+      {design.doctor_name !== false && (
+        <Movable id="footer" kind="text">
+          <span className="slide-footer" style={{ left: footerLeft, fontSize: m.footer, bottom: m.pad + m.photo / 2 - m.footer * 0.6 }}>{brand.footer}</span>
+        </Movable>
+      )}
 
       {design.logo_position !== 'hidden' && (
         <Movable id="logo" kind="image">
@@ -332,6 +334,7 @@ export function brandLockup(doctor) {
     // For designed templates, which show the doctor's name and specialty on their own.
     name: doctor.name || '',
     role: specialistTitle(doctor.specialization),
+    clinic: doctor.clinic_name || '',
   };
 }
 
@@ -554,7 +557,7 @@ export default function ContentStudio() {
 
   if (!ws || !language) {
     return (
-      <Layout kicker="Desktop editing" title="Content Studio" onBack={() => leave()}>
+      <Layout kicker="Desktop editing" title="Content Studio" onBack={() => leave()} sidebarClosed>
         {error ? <div className="banner banner-error">{error}</div> : <Loader label="Opening the studio…" />}
       </Layout>
     );
@@ -563,7 +566,7 @@ export default function ContentStudio() {
   const { project } = ws;
   if (!content) {
     return (
-      <Layout kicker="Desktop editing" title="Content Studio" onBack={back}>
+      <Layout kicker="Desktop editing" title="Content Studio" onBack={back} sidebarClosed>
         <div className="banner">Generate the content on the project page to make the carousel, then design it here.</div>
         <button className="btn btn-primary" onClick={() => leave()}>Go to project</button>
       </Layout>
@@ -913,7 +916,7 @@ export default function ContentStudio() {
   const backgroundName = mine < 0 ? describeBackground(design.background) : `Your brand gradient${mine ? ` ${mine + 1}` : ''}`;
 
   return (
-    <Layout kicker="Desktop editing" title="Content Studio" onBack={back} full fill>
+    <Layout kicker="Desktop editing" title="Content Studio" onBack={back} full fill sidebarClosed>
       <div className="studio">
         <section className="studio-bar">
           <div className="studio-bar-info">
@@ -1385,7 +1388,15 @@ export default function ContentStudio() {
             </section>
 
             <section className="studio-panel">
-              <span className="kicker">Photo &amp; logo placement</span>
+              <div className="panel-head">
+                <span className="kicker">Photo &amp; logo placement</span>
+              </div>
+              <div className="row gap-8" style={{ marginTop: 10, alignItems: 'center' }}>
+                <span className="place-label grow" style={{ margin: 0 }}>Doctor name on slides</span>
+                <button type="button" role="switch" aria-checked={design.doctor_name !== false} aria-label="Show the doctor name on the slides"
+                  className={`switch ${design.doctor_name !== false ? 'on' : ''}`}
+                  onClick={() => patchDesign({ doctor_name: design.doctor_name === false })} />
+              </div>
               <Placement label="Doctor photo" value={design.photo_position} other={design.logo_position} otherName="Logo"
                 onPick={(photo_position) => patchDesign({ photo_position })} />
               <Placement label="Clinic logo" value={design.logo_position} other={design.photo_position} otherName="Photo"

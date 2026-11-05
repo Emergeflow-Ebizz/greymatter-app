@@ -1,0 +1,24 @@
+/* ================= Soft Bloom ================= */
+.tpl-bloom { color: #4A4848; }
+.tpl-bloom.mode-template { background-color: #F0EEEE; }
+.tpl-bloom .bl-shape { position: absolute; z-index: 2; overflow: visible; }
+.bl-name { font: 500 10px var(--tpl-body), sans-serif; letter-spacing: .2em; text-transform: uppercase; white-space: nowrap; }
+.bl-title-box { position: absolute; left: 58px; width: 420px; display: flex; flex-direction: column; justify-content: flex-start; }
+.bl-title-cover { top: 196px; width: 382px; height: 250px; }
+.bl-title-tip { top: 150px; height: 150px; }
+.bl-title { font: 400 1em/.93 var(--tpl-heading), serif; letter-spacing: -.035em; overflow-wrap: normal; }
+.bl-title-cover .bl-title { line-height: .95; }
+.bl-em { font-style: italic; letter-spacing: -.045em; }
+.bl-pill {
+  position: absolute; left: 64px; top: 470px; width: 260px; height: 44px; padding: 0 20px 0 26px; border: 1px solid #5A5656;
+  border-radius: 22px; display: flex; align-items: center; justify-content: space-between; color: #2E2C2C;
+}
+.bl-pill-text { font: 400 13px var(--tpl-body), sans-serif; letter-spacing: .2em; white-space: nowrap; color: #4A4848; }
+.bl-box {
+  position: absolute; left: 45px; top: 420px; width: 436px; height: 140px; padding: 0 36px; border: 1px solid #5A5656;
+  border-radius: 64px; display: flex; align-items: center;
+}
+.bl-body-box { width: 100%; max-height: 104px; }
+.bl-body { font: 400 1em/1.25 var(--tpl-body), sans-serif; letter-spacing: .12em; text-transform: uppercase; text-align: justify; }
+.tpl-bloom.ink-light :is(.bl-name, .bl-title, .bl-body, .bl-pill, .bl-pill-text) { color: #FFFFFF; }
+.tpl-bloom.ink-light :is(.bl-pill, .bl-box) { border-color: rgba(255, 255, 255, .7); }

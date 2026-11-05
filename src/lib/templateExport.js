@@ -62,7 +62,9 @@ async function imagesReady(node) {
 
 // `imageUrls`: {studio image id: url} for the slides' pictures and backgrounds.
 export async function templateCanvases({ layout, slides, design, kit, brand, imageUrls = {} }) {
-  await loadFontCss(templateFonts(layout));
+  // The template's faces, and any the doctor picked for a text on a slide.
+  const families = [...templateFonts(layout), ...slides.flatMap((s) => Object.values(s.elements || {}).map((el) => el?.font)).filter(Boolean)];
+  await loadFontCss(families);
   const used = [...new Set(slides.flatMap((s) => [s.template?.image?.image_id, s.background_image?.image_id]).filter((id) => imageUrls[id]))];
   const local = {};
   for (const id of used) {
@@ -85,7 +87,7 @@ export async function templateCanvases({ layout, slides, design, kit, brand, ima
     await document.fonts?.ready;
     await imagesReady(host);
     const frames = [...host.querySelectorAll('.tpl-frame')];
-    const fontEmbedCSS = await embeddedFonts(templateFonts(layout));
+    const fontEmbedCSS = await embeddedFonts(families);
     const canvases = [];
     for (const frame of frames) {
       canvases.push(await toCanvas(frame, {

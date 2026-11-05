@@ -1,0 +1,21 @@
+/* ================= Simple Serif ================= */
+.tpl-serif { color: #000; }
+.tpl-serif.mode-template { background-color: #F9F9F9; }
+.tpl-serif .tpl-corner-row { left: 54px; right: 54px; }
+.tpl-serif .tpl-corner-row.top { top: 43px; }
+.tpl-serif .tpl-corner-row.bottom { bottom: 45px; }
+.se-name { font: 400 14.3px var(--tpl-body), sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.se-tag { font: 700 15px var(--tpl-body), sans-serif; color: #8C52FF; white-space: nowrap; }
+.se-site { font: italic 400 14.3px var(--tpl-body), sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.se-swipe { font: italic 700 15.3px var(--tpl-body), sans-serif; white-space: nowrap; }
+.se-bookmark { display: inline-flex; color: #8C52FF; }
+.se-title { font: 400 1em/.93 var(--tpl-heading), serif; letter-spacing: -.005em; overflow-wrap: normal; }
+.se-title-box { width: 432px; }
+.se-title-cover { position: absolute; left: 54px; top: 162px; height: 340px; }
+.se-tip { position: absolute; left: 54px; top: 166px; width: 432px; display: flex; flex-direction: column; }
+.se-title-tip { max-height: 190px; }
+.se-body-box { margin-top: 38px; width: 432px; max-height: 170px; }
+.se-body { font: italic 400 1em/1.2 var(--tpl-body), sans-serif; }
+.se-title-end { position: absolute; left: 54px; top: 166px; height: 384px; }
+.tpl-serif.ink-light :is(.se-name, .se-site, .se-swipe, .se-title, .se-body) { color: #FFFFFF; }
+.tpl-serif.ink-light :is(.se-tag, .se-bookmark) { color: #D9C6FF; }

@@ -1,4 +1,4 @@
-import { Across, Avatar, Icon, Logo, Movable, Pic, T, cycleIcon, doctorName, doctorRole, pad, useTemplate } from './parts';
+import { Across, Avatar, Icon, Logo, Movable, Pic, T, cycleIcon, doctorName, doctorRole, pad, showsDoctorName, useTemplate } from './parts';
 
 // Lab Snapshot: deep navy grid, lime highlights, a progress bar on top and one lime line
 // climbing through the whole carousel.
@@ -12,7 +12,7 @@ function climb(width) {
 }
 
 function Chrome() {
-  const { index, count, brand } = useTemplate();
+  const { index, count, brand, design } = useTemplate();
   return (
     <>
       <Across className="s-line" el="climb">
@@ -32,7 +32,7 @@ function Chrome() {
         <Movable id="page" kind="text"><span className="s-page">{pad(index + 1)} / {pad(count)}</span></Movable>
       </div>
       <Movable id="doctor" kind="block"><div className="s-doctor">
-        <span><b>{doctorName(brand)}</b><span>{doctorRole(brand)}</span></span>
+        {showsDoctorName(design) && <span><b>{doctorName(brand)}</b><span>{doctorRole(brand)}</span></span>}
         <Avatar />
       </div></Movable>
     </>
@@ -128,8 +128,8 @@ function Takeaway() {
 const SLIDES = [Cover, Timeline, Scale, Takeaway];
 
 export default function Snapshot() {
-  const { index } = useTemplate();
-  const Slide = SLIDES[index] || Takeaway;
+  const { layout } = useTemplate();
+  const Slide = SLIDES[layout] || Takeaway;
   return (
     <>
       <Chrome />

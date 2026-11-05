@@ -10,9 +10,19 @@ import Guide from './Guide';
 import Pastel from './Pastel';
 import Snapshot from './Snapshot';
 import Circles from './Circles';
+import Mono from './Mono';
+import Violet from './Violet';
+import Serif from './Serif';
+import Circled from './Circled';
+import Bloom from './Bloom';
+import Phone from './Phone';
+import Sunrise from './Sunrise';
+import Note from './Note';
 import '../../styles/templates.css';
 
-const LAYOUTS = { vitals: Vitals, warm: Warm, guide: Guide, pastel: Pastel, snapshot: Snapshot, circles: Circles };
+const LAYOUTS = { vitals: Vitals, warm: Warm, guide: Guide, pastel: Pastel, snapshot: Snapshot, circles: Circles,
+  mono: Mono, violet: Violet, serif: Serif, circled: Circled, bloom: Bloom, phone: Phone, sunrise: Sunrise, note: Note,
+};
 
 function luminance(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(String(hex).slice(i, i + 2), 16) / 255 || 0)
@@ -29,15 +39,16 @@ const rgba = (hex, alpha) => {
 // colours run across the carousel exactly as picked, no veil; when they'd fight the template's
 // text colours, `ink` flips its free-standing text instead (templates.css).
 // "photo": the AI background behind, tinted with the template's base colour so the text reads.
-function backgroundLayer({ meta, index, count, design, kit, photo, photoUrl }) {
+function backgroundLayer({ meta, index, layoutIndex, count, design, kit, photo, photoUrl }) {
   if (photo && photoUrl) {
     const strip = photoStrip(photo);
+    const base = meta.base[layoutIndex % meta.base.length];
     return {
-      mode: 'photo', style: { backgroundColor: meta.base[index % meta.base.length] },
+      mode: 'photo', style: { backgroundColor: base },
       under: (
         <>
           <img className="tpl-photo" src={photoUrl} alt="" draggable={false} style={{ width: `${strip.span * 100}%`, left: `${-strip.part * 100}%` }} />
-          <span className="tpl-veil" style={{ background: rgba(meta.base[index % meta.base.length], meta.tone === 'dark' ? 0.62 : 0.7) }} />
+          <span className="tpl-veil" style={{ background: rgba(base, meta.tone === 'dark' ? 0.62 : 0.7) }} />
         </>
       ),
     };
@@ -76,8 +87,14 @@ export default function TemplateSlide({
   const [width, setWidth] = useState(TEMPLATE_WIDTH);
   const meta = TEMPLATES[layout];
   const Layout = LAYOUTS[layout];
+  // Which of the template's designs this slide is drawn in: a carousel longer than the
+  // template repeats its middle designs (stored per slide); older slides use their position.
+  // `index` and `count` stay the slide's place in the carousel (page numbers, progress).
+  const layoutIndex = Number.isInteger(slide?.template?.layout) ? slide.template.layout : index;
 
-  useEffect(() => { loadFontCss(templateFonts(layout)); }, [layout]);
+  // The template's faces, and any the doctor picked for a text on this slide.
+  const elementFonts = Object.values(elements || {}).map((el) => el?.font).filter(Boolean).join('|');
+  useEffect(() => { loadFontCss([...templateFonts(layout), ...elementFonts.split('|').filter(Boolean)]); }, [layout, elementFonts]);
   useLayoutEffect(() => {
     const el = frame.current;
     if (fixed || !el || typeof ResizeObserver === 'undefined') return undefined;
@@ -89,26 +106,28 @@ export default function TemplateSlide({
   const value = useMemo(() => ({
     templateKey: layout,
     fields: slide?.template || {},
-    sample: meta?.sample[index] || {},
+    sample: meta?.sample[layoutIndex] || {},
     edit: editable && onChange ? (path, next) => onChange(setField(slide, path, next)) : null,
     index,
     count,
+    layout: layoutIndex,
     brand,
+    design,
     pictureUrl,
     onPicture: editable ? onPicture : null,
-  }), [layout, meta, index, count, brand, pictureUrl, editable, onChange, onPicture, slide]);
+  }), [layout, meta, index, count, layoutIndex, brand, design, pictureUrl, editable, onChange, onPicture, slide]);
   const elementsValue = useMemo(() => ({
     elements: elements || {}, size: SIZE, grab: interactive ? grab : null, selected: interactive ? selectedElement : null,
   }), [elements, interactive, grab, selectedElement]);
 
   if (!meta || !Layout) return null;
-  const bg = backgroundLayer({ meta, index, count, design, kit, photo: slide?.background_image, photoUrl: backgroundUrl });
+  const bg = backgroundLayer({ meta, index, layoutIndex, count, design, kit, photo: slide?.background_image, photoUrl: backgroundUrl });
   const scale = fixed ? 1 : width / TEMPLATE_WIDTH;
   const fonts = { '--tpl-heading': `"${meta.fonts.heading}"`, '--tpl-body': `"${meta.fonts.body}"`, '--tpl-mono': `"${meta.fonts.mono || meta.fonts.body}"` };
 
   return (
     <div ref={frame} className={`tpl-frame ${fixed ? 'fixed' : ''}`} aria-label={`Slide ${index + 1} of ${count}`}>
-      <div ref={canvas} className={`tpl tpl-${layout} tpl-s${index + 1} mode-${bg.mode} ${bg.ink || ''} ${editable ? 'editable' : ''} ${interactive ? 'elements-on' : ''}`}
+      <div ref={canvas} className={`tpl tpl-${layout} tpl-s${layoutIndex + 1} mode-${bg.mode} ${bg.ink || ''} ${editable ? 'editable' : ''} ${interactive ? 'elements-on' : ''}`}
         style={{ width: TEMPLATE_WIDTH, height: TEMPLATE_HEIGHT, transform: scale === 1 ? undefined : `scale(${scale})`, ...fonts, ...bg.style }}
         onPointerDown={interactive ? () => onSelectElement?.(null) : undefined}>
         {bg.under}

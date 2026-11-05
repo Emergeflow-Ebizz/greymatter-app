@@ -127,8 +127,8 @@ function Takeaway() {
 const SLIDES = [Cover, WhatItIs, Signs, Takeaway];
 
 export default function Warm() {
-  const { index } = useTemplate();
-  const Slide = SLIDES[index] || Takeaway;
+  const { layout } = useTemplate();
+  const Slide = SLIDES[layout] || Takeaway;
   return (
     <>
       <Background />

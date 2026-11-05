@@ -7,12 +7,13 @@ import { useToast } from '../context/ToastContext';
 import { plansApi, projectsApi, settingsApi, studioApi, templatesApi } from '../api';
 import { errorMessage } from '../api/client';
 import {
-  AUDIENCES, CAROUSEL_SLIDES, CONTENT_TYPES, LANGUAGES, TONES, VIDEO_SECONDS, contentTypeLabel, contentTypesLabel, contentTypesOutput,
+  AUDIENCES, CAROUSEL_SLIDES, CONTENT_TYPES, LANGUAGES, TONES, VIDEO_SECONDS, contentTypesLabel, contentTypesOutput,
   durationLabel, makesCarousel, makesVideoScript,
 } from '../lib/format';
 import Loader from './Loader';
 import { ChevronRightIcon, CloseIcon, ImageIcon } from './Icons';
 import { TemplateStrip } from './templates/TemplateGallery';
+import { TEMPLATES } from '../lib/carouselTemplates';
 
 const formatSize = (bytes) =>
   bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -89,39 +90,31 @@ function IdeaStack({ ideas, picked, onPick, refined = {} }) {
   );
 }
 
-function TemplatesDialog({ templates, contentType, selectedId, onPick, onClose }) {
+// Templates design carousels, so the library lists only the carousel ones.
+function TemplatesDialog({ templates, selectedId, onPick, onClose }) {
   const navigate = useNavigate();
-  const [filter, setFilter] = useState(contentType);
-  const shown = filter === 'All' ? templates : templates.filter((t) => t.category === filter);
+  const shown = templates.filter((t) => t.category === 'Carousel');
 
   return (
     <Dialog onClose={onClose} wide label="Templates">
       <div className="card-head">
         <div>
           <span className="kicker kicker-brand">Library</span>
-          <h3 className="dialog-title mt-4">Templates</h3>
+          <h3 className="dialog-title mt-4">Carousel templates</h3>
         </div>
         <button className="icon-btn icon-btn-sm" onClick={onClose} aria-label="Close"><CloseIcon width={15} height={15} /></button>
       </div>
-      <div className="row gap-8 wrap" style={{ margin: '14px 0' }}>
-        {CONTENT_TYPES.map((t) => t.value).map((c) => (
-          <button key={c} className={`chip chip-sm ${filter === c ? 'on' : ''}`} onClick={() => setFilter(c)}>
-            {c === 'All' ? 'All' : contentTypeLabel(c)}
-          </button>
-        ))}
-      </div>
-      <div className="dialog-list">
-        {shown.length === 0 && <div className="empty-dashed" style={{ marginTop: 0 }}>No templates in this category yet.</div>}
+      <div className="dialog-list" style={{ marginTop: 14 }}>
+        {shown.length === 0 && <div className="empty-dashed" style={{ marginTop: 0 }}>No carousel templates yet.</div>}
         {shown.map((t) => (
           <div key={t.id} className={`template-row tier-${t.required_tier} ${t.layout ? 'designed' : ''}`}>
-            {/* A designed template shows its own four slides, with sample content. */}
+            {/* A designed template shows its own slides, with sample content. */}
             {t.layout
               ? <div className="template-preview" aria-hidden="true"><TemplateStrip layout={t.layout} /></div>
               : <div className="template-thumb"><i /><div><i /><i style={{ width: '80%' }} /><i style={{ width: '55%' }} /></div></div>}
             <div>
               <div className="row gap-8">
                 <span className={`tier-badge ${t.required_tier}`}>{t.required_tier}</span>
-                <span className="trend-genre">{contentTypeLabel(t.category)}</span>
               </div>
               <div className="card-title mt-6">{t.name}</div>
               <p className="row-sub mt-4">{t.description}</p>
@@ -280,6 +273,8 @@ export default function Create() {
 
   const set = (field, value) => setForm((f) => ({ ...f, [field]: value }));
   const template = templates.find((t) => t.id === form.template_id);
+  // How many slide designs the chosen template has (0 = no designed template).
+  const templateDesigns = template?.layout ? TEMPLATES[template.layout]?.sample.length || 0 : 0;
   const creditsMaxed = usage && !usage.beta && usage.credits_used >= usage.credits_limit;
 
   // A template designs the carousel, so it also stays with "All" (which includes one).
@@ -344,8 +339,8 @@ export default function Create() {
   const choices = () => ({
     ...form, topic: form.topic.trim(), weekly_plan_day_id: dayId,
     video_seconds: makesVideoScript(form.content_types) ? form.video_seconds : null,
-    // A designed template has its own four slides.
-    slide_count: makesCarousel(form.content_types) && !template?.layout ? form.slide_count : null,
+    // A designed template is laid out over the chosen count too (its middle designs repeat).
+    slide_count: makesCarousel(form.content_types) ? form.slide_count : null,
   });
   const failed = (err) => {
     // 403 = language or template above the doctor's plan.
@@ -473,7 +468,7 @@ export default function Create() {
           </div>
           <p className="fine mt-6">
             {form.topic.trim()} · {contentTypesLabel(form.content_types)}
-            {makesCarousel(form.content_types) && !template?.layout ? ` (${form.slide_count} slides)` : ''}
+            {makesCarousel(form.content_types) ? ` (${form.slide_count} slides)` : ''}
             {makesVideoScript(form.content_types) ? ` (${durationLabel(form.video_seconds)} video)` : ''} · {form.language} · {form.audience} · {form.tone}
           </p>
           <IdeaStack ideas={ideas} picked={picked} onPick={setPicked} refined={refined} />
@@ -548,12 +543,7 @@ export default function Create() {
           </div>
         )}
 
-        {makesCarousel(form.content_types) && (template?.layout ? (
-          <div>
-            <span className="label">Carousel slides</span>
-            <p className="note">{template.name} always has its 4 designed slides, plus your contact slide at the end.</p>
-          </div>
-        ) : (
+        {makesCarousel(form.content_types) && (
           <div>
             <div className="duration-head">
               <label className="label" htmlFor="slide-count">Carousel slides</label>
@@ -575,9 +565,16 @@ export default function Create() {
               <span>{CAROUSEL_SLIDES.min}</span>
               <span>{CAROUSEL_SLIDES.max}</span>
             </div>
+            {templateDesigns > 0 && (
+              <p className="note">
+                {template.name} has {templateDesigns} slide designs. {form.slide_count > templateDesigns
+                  ? 'The extra slides reuse its middle designs in turn.'
+                  : form.slide_count < templateDesigns ? 'Some of its middle designs are left out.' : ''} It always opens on its cover and ends on its closing design.
+              </p>
+            )}
             <p className="note">Your contact details slide is added at the end on top of these and isn&apos;t counted.</p>
           </div>
-        ))}
+        )}
 
         <div>
           <span className="label label-chips">Language</span>
@@ -633,10 +630,12 @@ export default function Create() {
           )}
         </div>
 
-        <button type="button" className="picker-row" onClick={() => setOverlay('templates')}>
-          <span>{template ? `Template · ${template.name}` : 'Choose a template (optional)'}</span>
-          <ChevronRightIcon width={18} height={18} strokeWidth={2} />
-        </button>
+        {makesCarousel(form.content_types) && (
+          <button type="button" className="picker-row" onClick={() => setOverlay('templates')}>
+            <span>{template ? `Carousel template · ${template.name}` : 'Choose a carousel template (optional)'}</span>
+            <ChevronRightIcon width={18} height={18} strokeWidth={2} />
+          </button>
+        )}
 
         {error && <div className="banner banner-error">{error}</div>}
         <button type="submit" className="btn btn-primary btn-block btn-lg" disabled={Boolean(busy) || creditsMaxed}>
@@ -670,7 +669,6 @@ export default function Create() {
       {overlay === 'templates' && (
         <TemplatesDialog
           templates={templates}
-          contentType={form.content_types.includes('All') || form.content_types.includes('Carousel') ? 'Carousel' : form.content_types[0] || 'All'}
           selectedId={form.template_id}
           onClose={() => setOverlay(null)}
           onPick={(t) => {

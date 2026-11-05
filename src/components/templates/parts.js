@@ -12,7 +12,8 @@ const stop = (e) => e.stopPropagation();
 // --- Movable design elements ----------------------------------------------------------------
 // Every design piece of a slide (kicker, footer, badges, lines, shapes, pictures, text blocks)
 // has a stable id, and the slide's `elements` move, scale, recolour, hide or re-word it:
-// {dx, dy} in percent of the canvas, `scale`, `hidden`, `color` (#RRGGBB) and `text`. The same
+// {dx, dy} in percent of the canvas, `scale`, `hidden`, `color` (#RRGGBB), `text`, and for a
+// text on a template slide its typeface (`font`) and size in canvas px (`size`). The same
 // overrides are drawn in the studio, on the project page and in every export.
 // `size` is the canvas in the px the slide is drawn in (540x675 for a template slide).
 export const ElementsContext = createContext({ elements: {}, size: { w: TEMPLATE_WIDTH, h: TEMPLATE_HEIGHT }, grab: null, selected: null });
@@ -20,7 +21,7 @@ export const useElements = () => useContext(ElementsContext);
 
 export const isMoved = (el) => Boolean(el && (el.dx || el.dy || (el.scale ?? 1) !== 1));
 // True when an override changes nothing, so the slide can drop its key.
-export const isPlainElement = (el) => !el || (!isMoved(el) && !el.hidden && !el.color && (el.text ?? null) === null);
+export const isPlainElement = (el) => !el || (!isMoved(el) && !el.hidden && !el.color && (el.text ?? null) === null && !el.font && !el.size);
 
 // `paint`: what a colour override paints - 'text' (CSS color) or 'none' (an SVG line reads
 // the colour itself; a picture has none).
@@ -31,6 +32,8 @@ export function elementStyle(el, size, paint = 'text') {
   if ((el.scale ?? 1) !== 1) style.scale = String(el.scale);
   if (el.hidden) style.visibility = 'hidden';
   if (el.color && paint === 'text') style.color = el.color;
+  if (el.font && paint === 'text') style.fontFamily = `"${el.font}", sans-serif`;
+  if (el.size && paint === 'text') style.fontSize = `${el.size}px`;
   return style;
 }
 
@@ -161,6 +164,89 @@ export function DoctorChip({ className = '', inline = false, el = 'doctor' }) {
       </span>
     </Movable>
   );
+}
+
+// The doctor's logo or photo as placed in the studio (design.logo_position / photo_position):
+// a corner, or hidden. Templates with corner rows show them inline in that corner's row.
+const BADGE_DEFAULTS = { logo: 'tr', photo: 'br' };
+export function badgeCorner(design, which) {
+  return design?.[`${which}_position`] || BADGE_DEFAULTS[which];
+}
+
+export function Badge({ which, className = '' }) {
+  const { brand } = useTemplate();
+  const url = which === 'logo' ? brand.logoUrl : brand.photoUrl;
+  const initials = which === 'logo' ? brand.clinicInitials : brand.doctorInitials;
+  return (
+    <Movable id={which} kind="image">
+      <span className={`tpl-badge tpl-badge-${which} ${className}`}>
+        {url ? <img src={url} alt="" /> : (initials || (which === 'logo' ? 'LOGO' : <PersonGlyph />))}
+      </span>
+    </Movable>
+  );
+}
+
+// The badges placed in `corner` ('tl' | 'tr' | 'bl' | 'br'), logo first.
+export function CornerBadges({ corner }) {
+  const { design } = useTemplate();
+  return ['logo', 'photo'].filter((w) => badgeCorner(design, w) === corner).map((w) => <Badge key={w} which={w} />);
+}
+
+// A row along the top or bottom edge: `left` and `right` content, with the doctor's logo and
+// photo joining whichever side they're placed on (outermost), so they never overlap the text.
+export function CornerRow({ edge = 'top', left = null, right = null, className = '' }) {
+  const v = edge === 'top' ? 't' : 'b';
+  return (
+    <div className={`tpl-corner-row ${edge} ${className}`}>
+      <div className="tpl-corner left"><CornerBadges corner={`${v}l`} />{left}</div>
+      <div className="tpl-corner right">{right}<CornerBadges corner={`${v}r`} /></div>
+    </div>
+  );
+}
+
+// The doctor's name and clinic as plain slide text (placeholders until set).
+// Off when the doctor turns their name off in the studio (design.doctor_name).
+export const showsDoctorName = (design) => design?.doctor_name !== false;
+
+export function DoctorName({ className = '', el = 'doctor' }) {
+  const { brand, design } = useTemplate();
+  if (!showsDoctorName(design)) return null;
+  return <Movable id={el} kind="text"><span className={className}>{doctorName(brand)}</span></Movable>;
+}
+
+export function ClinicName({ className = '', el = 'clinic' }) {
+  const { brand } = useTemplate();
+  return <Movable id={el} kind="text"><span className={className}>{brand.clinic || doctorRole(brand)}</span></Movable>;
+}
+
+// Shrinks the text inside `ref`'s box from `max` px until its block fits the box (long words
+// included), again once web fonts have loaded and while it's typed into. The box's first
+// child is measured, not the box's scroll size, so glyphs running past a tight line height
+// don't count. A size the doctor set on the element itself still wins.
+export function useFit(ref, deps, max, min) {
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return undefined;
+    let alive = true;
+    const fit = () => {
+      if (!alive) return;
+      const text = box.firstElementChild;
+      if (!text) return;
+      let size = max;
+      box.style.fontSize = `${size}px`;
+      while (size > min && (text.offsetHeight > box.clientHeight + 1 || text.scrollWidth > box.clientWidth + 1)) {
+        size -= 2;
+        box.style.fontSize = `${size}px`;
+      }
+    };
+    fit();
+    document.fonts?.ready.then(fit);
+    box.addEventListener('input', fit);
+    return () => {
+      alive = false;
+      box.removeEventListener('input', fit);
+    };
+  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 export const doctorName = (brand) => brand.name || 'Dr. Your Name';

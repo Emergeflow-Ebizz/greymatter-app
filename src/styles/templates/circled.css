@@ -1,0 +1,26 @@
+/* ================= Circled Tips ================= */
+.tpl-circled { color: #333333; }
+.tpl-circled.mode-template { background-color: #FAFAFA; }
+.tpl-circled .tpl-corner-row.top { top: 42px; }
+.tpl-circled .tpl-corner-row.bottom { left: 68px; right: 68px; bottom: 56px; }
+.ci-kicker { position: absolute; left: 110px; right: 110px; top: 53px; text-align: center; font: 500 12px var(--tpl-body), sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #191919; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ci-ring { position: absolute; color: #B6EF6E; pointer-events: none; overflow: visible; }
+.ci-title { font: 400 1em/1.2 var(--tpl-heading), serif; overflow-wrap: normal; }
+.ci-title-box { width: 410px; }
+.ci-title-cover { position: absolute; left: 68px; top: 150px; height: 270px; display: flex; flex-direction: column; justify-content: flex-end; }
+.ci-circled { position: relative; display: inline-block; white-space: nowrap; }
+.ci-circled .ci-ring { left: -.42em; top: -.08em; width: calc(100% + 1.2em); height: calc(100% + .2em); }
+.ci-sub { position: absolute; left: 68px; top: 436px; width: 404px; font: 500 16.8px/1.3 var(--tpl-body), sans-serif; text-transform: uppercase; }
+.ci-mark { position: absolute; left: 216.7px; top: 144.6px; width: 106.4px; height: 57.2px; display: flex; align-items: center; justify-content: center; }
+.ci-mark .ci-ring { inset: 0; width: 100%; height: 100%; }
+.ci-number { position: relative; font: 600 30px/1 var(--tpl-body), sans-serif; }
+.ci-tip { position: absolute; left: 68px; top: 222px; width: 410px; height: 270px; display: flex; flex-direction: column; justify-content: center; }
+.ci-title-tip { max-height: 130px; flex: none; }
+.ci-body-box { margin-top: 12px; width: 404px; max-height: 128px; flex: none; }
+.ci-body { font: 500 1em/1.64 var(--tpl-body), sans-serif; }
+.ci-title-end { position: absolute; left: 70px; top: 240px; height: 180px; width: 400px; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+.ci-pill { display: inline-flex; align-items: center; justify-content: flex-end; width: 78px; height: 34px; padding-right: 15px; border: 2px solid #000; border-radius: 999px; background: #C1FF72; color: #000; flex: none; }
+.ci-pill-down { width: 34px; height: 78px; padding: 0 0 15px; flex-direction: column; justify-content: flex-end; }
+.ci-end-pill { position: absolute; left: 253px; top: 461px; }
+.ci-name { font: 500 11px var(--tpl-body), sans-serif; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tpl-circled.ink-light :is(.ci-kicker, .ci-title, .ci-sub, .ci-body, .ci-number, .ci-name) { color: #FFFFFF; }
