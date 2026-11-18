@@ -56,22 +56,38 @@ it('shows one idea at a time, without creating a project', async () => {
   });
   expect(projectsApi.create).not.toHaveBeenCalled();
   expect(topIdea()).toBe('First idea 1');
+  // A stacked deck: the pick in front, in full; the next three stacked behind it, edges only.
+  const deck = screen.getByRole('region', { name: 'Ideas' });
+  expect(within(deck).getAllByRole('group')).toHaveLength(1);
+  expect(screen.getByRole('group', { name: 'Idea 1 of 5' })).toBeInTheDocument();
   expect(screen.getByText('“First hook 1”')).toBeInTheDocument();
-  expect(screen.queryByText('“First hook 3”')).not.toBeInTheDocument(); // only the one in view is drawn
-  expect(screen.queryByText('First idea 2')).not.toBeInTheDocument(); // no stack peeking out beneath
-  expect(screen.getByText('Idea 1 of 5')).toBeInTheDocument();
+  expect(screen.queryByText('“First hook 2”')).not.toBeInTheDocument();
+  const layers = () => deck.querySelectorAll('.idea-layer'); // eslint-disable-line testing-library/no-node-access
+  expect(layers()).toHaveLength(3);
+  expect(screen.getByText('Idea 1 of 5', { selector: '.sr-only' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Refine' })).toBeInTheDocument();
 
-  // Next brings the next one up; Previous goes back, round the ends.
-  expect(screen.queryByRole('button', { name: /Show the next idea/ })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  // The arrows step through, round the ends.
+  const previous = screen.getByRole('button', { name: 'Previous idea' });
+  const next = screen.getByRole('button', { name: 'Next idea' });
+  fireEvent.click(next);
   expect(topIdea()).toBe('First idea 2');
-  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  fireEvent.click(next);
   expect(topIdea()).toBe('First idea 3');
-  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+  fireEvent.click(previous);
+  fireEvent.click(previous);
+  fireEvent.click(previous);
   expect(topIdea()).toBe('First idea 5');
+
+  // A dot, a tap on a card behind (the nearest is the next idea), and the arrow keys pick too.
+  fireEvent.click(screen.getByRole('button', { name: 'Idea 2: First idea 2' }));
+  expect(topIdea()).toBe('First idea 2');
+  fireEvent.click(layers()[layers().length - 1]);
+  expect(topIdea()).toBe('First idea 3');
+  fireEvent.keyDown(deck, { key: 'ArrowLeft' });
+  expect(topIdea()).toBe('First idea 2');
+  fireEvent.keyDown(deck, { key: 'ArrowRight' });
+  expect(topIdea()).toBe('First idea 3');
 });
 
 it('selecting the idea on top creates the project, generates it and opens a carousel in the studio', async () => {
@@ -142,8 +158,8 @@ it('refine rewrites only the idea on top and keeps the other four', async () => 
   expect(screen.getByText('Refined with: “For newly diagnosed patients”')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
   expect(topIdea()).toBe('First idea 4');
-  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Previous idea' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Previous idea' }));
   expect(topIdea()).toBe('First idea 2');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });

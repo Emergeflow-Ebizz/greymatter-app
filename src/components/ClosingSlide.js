@@ -7,7 +7,7 @@ import { specialistTitle } from '../lib/format';
 import '../styles/templates.css';
 
 // Every carousel ends on one common slide: the doctor's photo and logo, name, specialty,
-// clinic, address and contact numbers (from the profile), and a call to action. It isn't
+// clinic, address, the clinic's reception phone and email (from the profile), and a call to action. It isn't
 // stored as a slide: it's drawn from the workspace's `doctor` and the design, after the last
 // slide, everywhere a carousel is shown or exported, and doesn't count toward the slide limit.
 export const DEFAULT_CLOSING_CTA = 'Book your consultation today';
@@ -115,9 +115,9 @@ export default function ClosingSlide({ doctor = {}, design = null, kit = null, l
   }, [fixed]);
 
   const scale = fixed ? 1 : width / TEMPLATE_WIDTH;
+  // The clinic's contact details only: the doctor's own phone never goes on a public post.
   const contacts = [
-    ['phone', 'Doctor', doctor.phone],
-    ['desk', 'Reception', doctor.reception_phone],
+    ['phone', 'Clinic', doctor.reception_phone],
     ['mail', 'Email', doctor.reception_email],
   ].filter(([, , value]) => value);
   const style = {

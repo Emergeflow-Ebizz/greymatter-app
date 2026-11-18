@@ -485,37 +485,47 @@ async function fetchBytes(url) {
 const EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const pad2 = (n) => String(n).padStart(2, '0');
 
+// A project name as a file or folder name, in any script: "रक्तदाब मूलभूत" stays Marathi
+// ("रक्तदाब-मूलभूत"), not dropped to the fallback. Letters, their vowel signs and digits are
+// kept; spaces and anything a file system rejects (/ \ : * ? " < > |) become single dashes.
+// Capped at 60 characters without splitting a letter from its vowel sign.
+export function fileSlug(text, fallback = 'project') {
+  const cleaned = String(text || '').normalize('NFC').toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
+  const letters = typeof Intl !== 'undefined' && Intl.Segmenter
+    ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(cleaned)].map((s) => s.segment)
+    : Array.from(cleaned);
+  return letters.slice(0, 60).join('').replace(/-+$/, '') || fallback;
+}
+
 // "Save to device": everything the project holds, as one .zip at full resolution -
-// carousel slides as PNGs plus a one-page PDF of the whole carousel, the post as a finished PNG, the image set as
-// originals, and the caption and scripts as .txt files.
-export async function exportProjectFiles({ fileStem, design, kit, brand, carousel, backgroundUrls = {}, post, images, caption, hashtags, scripts = {}, templateLayout = null, doctor = null }) {
+// carousel slides as PNGs (no PDF), the post as a finished PNG, the image set as
+// originals, and the reel and video scripts as .txt files. No caption file and no PDF.
+// Everything sits in one folder named after the project, so extracting gives that folder
+// with the files straight inside it.
+export async function exportProjectFiles({ fileStem, design, kit, brand, carousel, backgroundUrls = {}, post, images, scripts = {}, templateLayout = null, doctor = null }) {
   const files = [];
-  const encoder = new TextEncoder();
   if (carousel?.length) {
     const canvases = await carouselCanvases({ slides: carousel, design, kit, brand, backgroundUrls, templateLayout, doctor });
-    const jpegs = [];
     for (let i = 0; i < canvases.length; i += 1) {
-      files.push({ name: `carousel/${fileStem}-slide-${pad2(i + 1)}.png`, bytes: await canvasBytes(canvases[i]) });
-      jpegs.push(await canvasBytes(canvases[i], 'image/jpeg'));
+      files.push({ name: `${fileStem}/${fileStem}-slide-${pad2(i + 1)}.png`, bytes: await canvasBytes(canvases[i]) });
     }
-    const pdf = pdfStripFromJpegs(jpegs, EXPORT_WIDTH, EXPORT_HEIGHT);
-    files.push({ name: `carousel/${fileStem}-carousel.pdf`, bytes: new Uint8Array(await pdf.arrayBuffer()) });
   }
   if (post?.urls?.length) {
     const photo = await loadImage(post.urls[0]);
     if (!photo) throw new Error('The post image could not be loaded. Check your connection and try again.');
     const canvas = drawSlide({ slide: postSlide(post), index: 0, design, kit, brand, images: await prepare(brand, design), photo, kicker: false });
-    files.push({ name: `post/${fileStem}-post.png`, bytes: await canvasBytes(canvas) });
+    files.push({ name: `${fileStem}/${fileStem}-post.png`, bytes: await canvasBytes(canvas) });
   }
   for (let i = 0; i < (images || []).length; i += 1) {
     const { bytes, type } = await fetchBytes(images[i]);
-    files.push({ name: `images/${fileStem}-image-${pad2(i + 1)}.${EXTENSIONS[type] || 'png'}`, bytes });
+    files.push({ name: `${fileStem}/${fileStem}-image-${pad2(i + 1)}.${EXTENSIONS[type] || 'png'}`, bytes });
   }
-  if (caption || hashtags?.length) files.push({ name: `${fileStem}-caption.txt`, bytes: encoder.encode(captionText(caption, hashtags)) });
+  const encoder = new TextEncoder();
   for (const [name, beats] of Object.entries(scripts)) {
     if (!beats?.length) continue;
     const text = beats.map((b) => `${b.t}  ${b.label}\n${b.text}`).join('\n\n');
-    files.push({ name: `${fileStem}-${name}.txt`, bytes: encoder.encode(text) });
+    files.push({ name: `${fileStem}/${fileStem}-${name}.txt`, bytes: encoder.encode(text) });
   }
   if (!files.length) throw new Error('This project has nothing to save yet.');
   return zipFiles(files);
