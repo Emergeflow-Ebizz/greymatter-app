@@ -23,7 +23,7 @@ import { ElementsContext, Movable, useElementColor } from './templates/parts';
 import { ElementOverlay, HiddenElements, useElementGrab, useMovedInline, withElement } from './templates/ElementEditor';
 import ClosingSlide, { DEFAULT_CLOSING_CTA, MAX_CLOSING_CTA, closingOn } from './ClosingSlide';
 import { TEMPLATES, pictureAspect } from '../lib/carouselTemplates';
-import { download, exportCarousel } from '../lib/slideExport';
+import { download, exportCarousel, fileSlug } from '../lib/slideExport';
 import { MAX_KEYWORDS, captionKeywords, hasSource, isEnglishKeyword, withKeywords, withSource } from '../lib/caption';
 import '../styles/studio.css';
 
@@ -42,7 +42,7 @@ const MAX_UNDO = 100;
 const saveBody = (language, content, design, templateId) => ({
   language, slides: content.slides, caption: content.caption, hashtags: content.hashtags, design, template_id: templateId,
 });
-const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'carousel';
+const slug = (text) => fileSlug(text, 'carousel');
 
 function AutoTextarea({ value, onChange, className, style, ariaLabel }) {
   const ref = useRef(null);
@@ -872,12 +872,9 @@ export default function ContentStudio() {
   const runExport = async (preset) => {
     setBusy(preset);
     try {
-      // Pending edits are saved first; saving approved content sends it back to review.
+      // Pending edits are saved first, so the files match what's stored. Export is direct:
+      // it doesn't wait for clinical approval.
       if (!(await flush())) throw new Error('your latest changes could not be saved');
-      if (!['Approved', 'Exported'].includes(latest.current.ws?.project.status)) {
-        toast.error('Your changes sent the content back to review. Approve it on the project page to export.');
-        return;
-      }
       const zip = await exportCarousel({
         slides, design, kit, brand, backgroundUrls, caption: content.caption, hashtags: [], templateLayout: layout,
         includeCaption: preset === 'instagram', fileStem: `${slug(project.name)}-${language.toLowerCase()}`, doctor: ws.doctor || null,
@@ -891,7 +888,6 @@ export default function ContentStudio() {
       setBusy(null);
     }
   };
-  const exportBlocked = !approved ? 'Approve the content on the project page to export.' : null;
 
   const status = {
     saved: ['saved', 'All changes saved'],
@@ -934,7 +930,7 @@ export default function ContentStudio() {
               <RedoIcon width={16} height={16} strokeWidth={2} />
             </button>
             <span className={`save-pill ${status[0]}`} role="status">{status[1]}</span>
-            <button className="btn btn-secondary btn-sm" title={exportBlocked || 'PNG set, one file per slide'} disabled={Boolean(exportBlocked) || busy !== null} onClick={() => runExport('png')}>
+            <button className="btn btn-secondary btn-sm" title="PNG set, one file per slide" disabled={busy !== null} onClick={() => runExport('png')}>
               {busy === 'png' ? 'Exporting…' : 'Export'}
             </button>
             <button className="btn btn-primary btn-sm" onClick={back}>Back to project</button>
@@ -942,7 +938,7 @@ export default function ContentStudio() {
         </section>
 
         {approved && (
-          <div className="banner banner-warn">This content is approved. Edits save automatically and send it back to review before it can be exported again.</div>
+          <div className="banner banner-warn">This content is approved. Edits save automatically and send it back to review.</div>
         )}
 
         <div className="studio-grid">
@@ -1079,7 +1075,7 @@ export default function ContentStudio() {
                   <input id="closing-cta" className="studio-input" maxLength={MAX_CLOSING_CTA} placeholder={DEFAULT_CLOSING_CTA}
                     value={design.closing_cta || ''} onChange={(e) => patchDesign({ closing_cta: e.target.value || null })} />
                   <p className="studio-note">
-                    Name, specialty, clinic, address, phone and reception details come from your profile.{' '}
+                    Name, specialty, clinic, address and reception phone and email come from your profile.{' '}
                     <Link to="/settings/profile">Edit them in Settings</Link>.
                   </p>
                 </>
@@ -1097,12 +1093,11 @@ export default function ContentStudio() {
                     <div className="preset-name">{name}</div>
                     <div className="preset-sub">{sub}</div>
                   </div>
-                  <button className="btn btn-xs btn-secondary" disabled={Boolean(exportBlocked) || busy !== null} title={exportBlocked || undefined} onClick={() => runExport(key)}>
+                  <button className="btn btn-xs btn-secondary" disabled={busy !== null} onClick={() => runExport(key)}>
                     {busy === key ? 'Exporting…' : 'Export'}
                   </button>
                 </div>
               ))}
-              {exportBlocked && <p className="studio-note">{exportBlocked}</p>}
             </section>
           </div>
 

@@ -39,9 +39,10 @@ it('shows each project as on the project page and sends the decisions', async ()
   expect(approvalsApi.review.get).toHaveBeenCalledWith('abc');
   expect(screen.getByText(/Please check these/)).toBeInTheDocument();
   expect(screen.getByText('Your heart works hard.')).toBeInTheDocument();
-  // The carousel ends on its closing slide, with the doctor's contact details.
+  // The carousel ends on its closing slide, with the clinic's contact number, never the doctor's own.
   expect(screen.getAllByText('Book your consultation today').length).toBeGreaterThan(0);
   expect(screen.getAllByText('+91 22 2640 0000').length).toBeGreaterThan(0);
+  expect(screen.queryByText('+91 98200 00000')).not.toBeInTheDocument();
 
   fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Decision for BP basics' })).getByRole('radio', { name: 'Approve' }));
   fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Decision for Heart reel' })).getByRole('radio', { name: 'Request changes' }));

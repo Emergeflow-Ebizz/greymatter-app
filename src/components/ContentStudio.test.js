@@ -15,7 +15,9 @@ jest.mock('../api', () => ({
     deleteBackground: jest.fn(), regenerateBackgrounds: jest.fn(), regeneratePicture: jest.fn(),
   },
 }));
-jest.mock('../lib/slideExport', () => ({ exportCarousel: jest.fn(), download: jest.fn() }));
+jest.mock('../lib/slideExport', () => ({
+  exportCarousel: jest.fn(), download: jest.fn(), fileSlug: jest.requireActual('../lib/slideExport').fileSlug,
+}));
 jest.mock('./Layout', () => ({ children }) => <div>{children}</div>);
 
 const mockNavigate = jest.fn();
@@ -180,10 +182,14 @@ it('has no hashtags field, and exports without hashtags', async () => {
   expect(exportCarousel.mock.calls[0][0]).toMatchObject({ caption: 'Caption', hashtags: [], includeCaption: true });
 });
 
-it('export waits for approval', async () => {
-  await openStudio();
-  expect(screen.getAllByText('Approve the content on the project page to export.').length).toBeGreaterThan(0);
-  screen.getAllByRole('button', { name: 'Export' }).forEach((b) => expect(b).toBeDisabled());
+it('exports directly, without waiting for approval', async () => {
+  await openStudio(); // not approved
+  expect(screen.queryByText('Approve the content on the project page to export.')).not.toBeInTheDocument();
+  screen.getAllByRole('button', { name: 'Export' }).forEach((b) => expect(b).toBeEnabled());
+  exportCarousel.mockResolvedValue(new Blob());
+  fireEvent.click(screen.getByRole('button', { name: 'Export', description: 'PNG set, one file per slide' }));
+  await waitFor(() => expect(exportCarousel).toHaveBeenCalled());
+  expect(exportCarousel.mock.calls[0][0]).toMatchObject({ includeCaption: false });
 });
 
 it('adds a slide before the closing slide, and deletes it again', async () => {
