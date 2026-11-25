@@ -11,7 +11,7 @@ import {
   durationLabel, makesCarousel, makesVideoScript,
 } from '../lib/format';
 import Loader from './Loader';
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, ImageIcon } from './Icons';
+import { ChevronRightIcon, CloseIcon, ImageIcon } from './Icons';
 import { TemplateStrip } from './templates/TemplateGallery';
 import { TEMPLATES } from '../lib/carouselTemplates';
 
@@ -62,101 +62,28 @@ function RefineDialog({ idea, initial, onSubmit, onClose }) {
   );
 }
 
-const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-const SWIPE_DISTANCE = 70; // px a drag must travel to count as a swipe
-
-// The ideas as a stacked deck: the pick in front, in full, and the next ones (up to three)
-// stacked behind it, their top edges peeking out above, each a little narrower. Swiping the
-// front card (left: next, right: previous) sends it off and brings the next one up; a tap on
-// a card behind brings that idea to the front; the dots, arrows and arrow keys work too, all
-// of them round the ends.
+// One idea at a time: the one shown is the pick, in full. Next idea brings the next one up,
+// Previous the one before; the others aren't drawn.
 function IdeaStack({ ideas, picked, onPick, refined = {} }) {
-  const count = ideas.length;
   const idea = ideas[picked];
-  const behind = Math.min(3, count - 1);
-  const [drag, setDrag] = useState(null); // {x0, dx} while the front card is held
-  const [leaving, setLeaving] = useState(null); // 'left' | 'right' while it flies off
-
-  const go = (i) => onPick(((i % count) + count) % count);
-  const step = (dir) => go(picked + dir);
-  const onKeyDown = (e) => {
-    if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
-    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
-  };
-
-  const onPointerDown = (e) => {
-    if (count < 2 || leaving || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    setDrag({ x0: e.clientX, dx: 0 });
-  };
-  const onPointerMove = (e) => { if (drag) setDrag({ ...drag, dx: e.clientX - drag.x0 }); };
-  const onPointerUp = () => {
-    if (!drag) return;
-    const { dx } = drag;
-    setDrag(null);
-    if (Math.abs(dx) < SWIPE_DISTANCE) return; // springs back
-    if (reducedMotion()) step(dx < 0 ? 1 : -1);
-    else setLeaving(dx < 0 ? 'left' : 'right');
-  };
-  const onAnimationEnd = (e) => {
-    if (!leaving || e.target !== e.currentTarget) return;
-    const dir = leaving === 'left' ? 1 : -1;
-    setLeaving(null);
-    step(dir);
-  };
-
-  const layers = Array.from({ length: behind }, (_, j) => behind - j); // farthest first
-
+  const rest = ideas.length - 1;
+  const next = (picked + 1) % ideas.length;
   return (
-    <div className="idea-deck" role="region" aria-roledescription="carousel" aria-label="Ideas" tabIndex={0}
-      onKeyDown={onKeyDown} style={{ '--behind': behind }}>
-      <div className="idea-stack">
-        {layers.map((k) => {
-          const i = (picked + k) % count;
-          return (
-            // A mouse and touch shortcut; the dots below are the accessible way to the same idea.
-            <div key={`layer-${k}`} className="idea-layer" aria-hidden="true" title={ideas[i].title}
-              style={{ '--k': k }} onClick={() => onPick(i)} />
-          );
-        })}
-        <div
-          key={picked}
-          className={`idea-card on idea-top ${drag ? 'dragging' : ''} ${leaving ? `leaving-${leaving}` : ''}`}
-          style={drag ? { transform: `translateX(${drag.dx}px) rotate(${drag.dx / 28}deg)` } : undefined}
-          role="group"
-          aria-roledescription="slide"
-          aria-label={`Idea ${picked + 1} of ${count}`}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={() => setDrag(null)}
-          onAnimationEnd={onAnimationEnd}
-        >
-          <span className="idea-num">{picked + 1}</span>
-          <span className="idea-text">
-            <span className="idea-title">{idea.title}</span>
-            <span className="idea-hook">“{idea.hook}”</span>
-            <span className="idea-plan">{idea.plan}</span>
-            {refined[picked] && <span className="idea-refined">Refined with: “{refined[picked]}”</span>}
-          </span>
-        </div>
+    <div className="idea-deck">
+      <div key={picked} className="idea-card on idea-top" aria-live="polite" aria-label={`Idea ${picked + 1} of ${ideas.length}`}>
+        <span className="idea-num">{picked + 1}</span>
+        <span className="idea-text">
+          <span className="idea-title">{idea.title}</span>
+          <span className="idea-hook">“{idea.hook}”</span>
+          <span className="idea-plan">{idea.plan}</span>
+          {refined[picked] && <span className="idea-refined">Refined with: “{refined[picked]}”</span>}
+        </span>
       </div>
-      {count > 1 && (
-        <div className="idea-pager">
-          <button type="button" className="idea-arrow" aria-label="Previous idea" onClick={() => step(-1)}>
-            <ChevronLeftIcon width={16} height={16} strokeWidth={2.2} />
-          </button>
-          <div className="idea-dots">
-            {ideas.map((item, i) => (
-              <button key={i} type="button" className={`idea-dot ${i === picked ? 'on' : ''}`} aria-label={`Idea ${i + 1}: ${item.title}`}
-                aria-current={i === picked ? 'true' : undefined} onClick={() => onPick(i)} />
-            ))}
-          </div>
-          <button type="button" className="idea-arrow" aria-label="Next idea" onClick={() => step(1)}>
-            <ChevronRightIcon width={16} height={16} strokeWidth={2.2} />
-          </button>
-          <span className="sr-only" aria-live="polite">Idea {picked + 1} of {count}</span>
+      {rest > 0 && (
+        <div className="idea-nav">
+          <button type="button" className="link-btn" onClick={() => onPick((picked + ideas.length - 1) % ideas.length)}>Previous</button>
+          <span className="idea-count">Idea {picked + 1} of {ideas.length}</span>
+          <button type="button" className="link-btn" onClick={() => onPick(next)}>Next idea</button>
         </div>
       )}
     </div>

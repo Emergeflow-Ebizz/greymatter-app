@@ -15,13 +15,13 @@ import { SlideCanvas, brandLockup } from './ContentStudio';
 import ExportSuccess from './ExportSuccess';
 import Loader from './Loader';
 import { DEFAULT_DESIGN, backgroundCss, brandGradient, brandKit } from '../lib/studioDesign';
-import { download, exportProjectFiles, fileSlug, postSlide } from '../lib/slideExport';
+import { download, exportProjectFiles, postSlide } from '../lib/slideExport';
 
 const ASSET_LABELS = {
   carousel: 'Carousel', reel: 'Reel', script: 'Video script', images: 'Images', post: 'Post', caption: 'Caption',
 };
 const BACKGROUND_REGENERATION_CREDITS = 2; // the backend's BACKGROUND_REGENERATION_CREDITS
-const slug = (text) => fileSlug(text, 'project');
+const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'project';
 
 // How a slide or post is drawn: the project's studio design and brand, or the defaults
 // (with the signed-in doctor's brand) until the workspace has loaded.
@@ -205,7 +205,7 @@ export default function ProjectDetail() {
   const [tab, setTab] = useState(null);
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState('');
-  const [destination, setDestination] = useState('instagram');
+  const [destinations, setDestinations] = useState(['instagram']);
   // Studio design, brand and photos for drawing the carousel; null = plain text preview.
   const [studio, setStudio] = useState(null);
   const [exported, setExported] = useState(null);
@@ -285,16 +285,17 @@ export default function ProjectDetail() {
   const inReview = project.status === 'In Review';
   // Approving in the app: always once approved (to show it), or when the doctor chose to.
   const showSelfApprove = approved || selfApprove || !EMAIL_APPROVAL;
-  // One destination at a time: picking one replaces the last.
-  const destinations = [destination];
-  const deviceOn = destination === 'device';
-  const platforms = DESTINATIONS.filter((d) => d.value === destination).map((d) => d.label);
+  const toggleDest = (value) =>
+    setDestinations((list) => (list.includes(value) ? list.filter((d) => d !== value) : [...list, value]));
+  const deviceOn = destinations.includes('device');
+  const platforms = DESTINATIONS.filter((d) => destinations.includes(d.value)).map((d) => d.label);
 
   // "Save to device" is made here in the browser: one .zip with every asset at full size
   // (see exportProjectFiles). It downloads before the export is recorded, so a file that
   // can't be made never marks the project as exported.
   const saveToDevice = async () => {
     const content = (key) => assets.find((a) => a.key === key)?.content || null;
+    const caption = content('caption');
     const { design, kit, brand } = drawingKit(studio, user);
     const zip = await exportProjectFiles({
       fileStem: slug(project.name),
@@ -307,13 +308,19 @@ export default function ProjectDetail() {
       backgroundUrls: Object.fromEntries((studio?.background_images || []).map((img) => [img.id, img.url])),
       post: content('post'),
       images: content('images')?.urls,
+      caption: caption?.caption,
+      hashtags: [],
       scripts: { 'reel-script': content('reel')?.beats, 'video-script': content('script')?.beats },
     });
     download(zip, `${slug(project.name)}-docore.zip`);
   };
 
   const doExport = async () => {
-    const names = deviceOn ? 'this device' : platforms[0];
+    if (destinations.length === 0) {
+      toast.error('Choose a platform or save to device first.');
+      return;
+    }
+    const names = [...platforms, ...(deviceOn ? ['this device'] : [])].join(', ');
     setBusy('export');
     try {
       if (deviceOn) await saveToDevice();
@@ -467,25 +474,26 @@ export default function ProjectDetail() {
           )}
           {showSelfApprove && (<>
           <button
-            className={`check check-single ${project.reviewed ? 'on' : ''}`}
-            role="checkbox"
-            aria-checked={Boolean(project.reviewed)}
+            className={`check ${project.reviewed ? 'on' : ''}`}
             disabled={approved || busy === 'review'}
             onClick={() => run('review', () => projectsApi.review(project.id, !project.reviewed))}
           >
             <span className="check-box">{project.reviewed && <CheckIcon width={13} height={13} strokeWidth={3} />}</span>
-            <span className="check-label">
-              {approved
-                ? 'This content is approved. Regenerating any asset reopens the review.'
-                : 'I have reviewed this content and approve it.'}
-            </span>
+            <div>
+              <div className="row-title" style={{ lineHeight: 1.4 }}>Clinical approval</div>
+              <div className="row-sub">
+                {approved
+                  ? 'This content is approved. Regenerating any asset reopens the review.'
+                  : 'I have reviewed this content and approve it.'}
+              </div>
+            </div>
           </button>
           <button
             className="btn btn-approve btn-block btn-lg"
             disabled={approved || !project.reviewed || !allReady || busy === 'approve'}
             onClick={() => run('approve', () => projectsApi.approve(project.id), 'Approved. Choose where to export it below.')}
           >
-            {approved ? 'Approved' : project.reviewed ? 'Approve & export' : 'Approve & export (tick the box above first)'}
+            {approved ? 'Approved' : project.reviewed ? 'Approve & export' : 'Approve & export (tick clinical approval first)'}
           </button>
           </>)}
           {hasCarousel && (
@@ -499,40 +507,39 @@ export default function ProjectDetail() {
       {approved && (
         <section className="card" style={{ padding: '14px 16px 16px' }}>
           <span className="day-name">Export to</span>
-          <div role="radiogroup" aria-label="Export to">
-            <div className="grid-2 mt-12">
-              {DESTINATIONS.map((d) => (
-                <button
-                  key={d.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={destination === d.value}
-                  className={`toggle-tile ${destination === d.value ? 'on' : ''}`}
-                  onClick={() => setDestination(d.value)}
-                >
-                  <svg {...svgProps}>{d.icon}</svg>
-                  {d.label}
-                </button>
-              ))}
-            </div>
-            <button type="button" role="radio" aria-checked={deviceOn} className={`toggle-tile toggle-wide ${deviceOn ? 'on' : ''}`}
-              onClick={() => setDestination('device')}>
-              <svg {...svgProps} width={20} height={20}><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 19h16" /></svg>
-              <div>
-                <div className="row-title" style={{ fontSize: 13.5 }}>Save to device</div>
-                <div className="row-sub" style={{ fontSize: 11.5 }}>One .zip: slides, post and images as PNG, plus reel and video scripts</div>
-              </div>
-            </button>
+          <div className="grid-2 mt-12">
+            {DESTINATIONS.map((d) => (
+              <button
+                key={d.value}
+                className={`toggle-tile ${destinations.includes(d.value) ? 'on' : ''}`}
+                onClick={() => toggleDest(d.value)}
+              >
+                <svg {...svgProps}>{d.icon}</svg>
+                {d.label}
+              </button>
+            ))}
           </div>
+          <button className={`toggle-tile toggle-wide ${deviceOn ? 'on' : ''}`} onClick={() => toggleDest('device')}>
+            <svg {...svgProps} width={20} height={20}><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 19h16" /></svg>
+            <div>
+              <div className="row-title" style={{ fontSize: 13.5 }}>Save to device</div>
+              <div className="row-sub" style={{ fontSize: 11.5 }}>One .zip: slides as PNG and PDF, post, images, caption and scripts</div>
+            </div>
+            <span style={{ fontWeight: 700 }}>{deviceOn ? 'ON' : 'OFF'}</span>
+          </button>
           <p className="note" style={{ color: 'var(--muted)', marginTop: 11 }}>
-            {deviceOn ? 'The original files, saved to this device.' : `Sized for ${platforms[0]} on export.`}
+            {platforms.length
+              ? `Sized for ${platforms.join(', ')} on export.`
+              : 'Pick a platform, or export the original files to your device.'}
           </p>
         </section>
       )}
 
       {approved && (
         <button className="btn btn-primary btn-block btn-lg" disabled={busy === 'export'} onClick={doExport}>
-          {busy === 'export' ? 'Exporting…' : deviceOn ? 'Save to device' : `Export to ${platforms[0]}`}
+          {busy === 'export'
+            ? 'Exporting…'
+            : `Export assets · ${destinations.length} destination${destinations.length === 1 ? '' : 's'}`}
         </button>
       )}
 

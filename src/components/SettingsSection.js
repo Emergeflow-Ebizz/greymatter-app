@@ -99,7 +99,7 @@ function ProfileSection() {
       <Field label="Clinic name"><input className="input" value={form.clinic_name} onChange={set('clinic_name')} /></Field>
       <Field label="Clinic address"><textarea className="textarea" value={form.clinic_address} onChange={set('clinic_address')} /></Field>
       <Field label="Reception phone"><input className="input" type="tel" value={form.reception_phone} onChange={set('reception_phone')} placeholder="+91 22 2640 0000" /></Field>
-      <Field label="Reception email" hint="The reception phone and email appear on every carousel's closing slide as the clinic's contact. Your own phone is never shown.">
+      <Field label="Reception email" hint="Your contact details and the reception's appear on every carousel's closing slide.">
         <input className="input" type="email" value={form.reception_email} onChange={set('reception_email')} placeholder="reception@clinic.in" />
       </Field>
       <div className="kv" style={{ borderTop: 0, padding: 0 }}>Sign-in email <b>{user.email}</b></div>

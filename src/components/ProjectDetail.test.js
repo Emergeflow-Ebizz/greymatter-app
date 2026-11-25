@@ -220,14 +220,12 @@ describe('approval', () => {
     expect(screen.queryByRole('button', { name: /Regenerate all content/ })).not.toBeInTheDocument();
   });
 
-  it('approves in the app: no email step, the review tick, then Approve & export', async () => {
+  it('approves in the app: no email step, clinical approval, then Approve & export', async () => {
     render7(project({ slides: words }));
-    const tick = await screen.findByRole('checkbox', { name: 'I have reviewed this content and approve it.' });
-    expect(tick).toHaveAttribute('aria-checked', 'false');
-    expect(screen.queryByText('Clinical approval')).not.toBeInTheDocument();
+    expect(await screen.findByText('Clinical approval')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send to doctor for approval' })).not.toBeInTheDocument();
     expect(screen.queryByText(/Educational/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Approve & export \(tick the box above first\)/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Approve & export \(tick clinical approval first\)/ })).toBeDisabled();
   });
 
   it('shows the doctor\'s change request, and no email approval while awaiting it', async () => {
@@ -235,7 +233,7 @@ describe('approval', () => {
     expect(await screen.findByText('Doctor requested changes')).toBeInTheDocument();
     expect(screen.getByText('Fix slide 2')).toBeInTheDocument();
     expect(screen.queryByText(/Sent to the doctor for approval/)).not.toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'I have reviewed this content and approve it.' })).toBeInTheDocument();
+    expect(screen.getByText('Clinical approval')).toBeInTheDocument();
   });
 
   it('a draft that was never generated offers just Generate content', async () => {
@@ -244,29 +242,4 @@ describe('approval', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Generate content' }));
     await waitFor(() => expect(projectsApi.approveStrategy).toHaveBeenCalledWith(7));
   });
-});
-
-it('exports to one destination at a time', async () => {
-  projectsApi.get.mockResolvedValue({ ...project({ slides: words }), status: 'Approved' });
-  projectsApi.export = jest.fn().mockResolvedValue({ ...project({ slides: words }), status: 'Exported' });
-  studioApi.workspace.mockResolvedValue(workspace);
-  render(
-    <MemoryRouter initialEntries={['/projects/7']}>
-      <ToastProvider><Routes><Route path="/projects/:id" element={<ProjectDetail />} /></Routes></ToastProvider>
-    </MemoryRouter>,
-  );
-  const group = await screen.findByRole('radiogroup', { name: 'Export to' });
-  const instagram = within(group).getByRole('radio', { name: /Instagram/ });
-  const facebook = within(group).getByRole('radio', { name: /Facebook/ });
-  const device = within(group).getByRole('radio', { name: /Save to device/ });
-  expect(instagram).toHaveAttribute('aria-checked', 'true');
-
-  // Picking another replaces the choice; nothing stays selected alongside it.
-  fireEvent.click(facebook);
-  expect(facebook).toHaveAttribute('aria-checked', 'true');
-  expect(instagram).toHaveAttribute('aria-checked', 'false');
-  expect(device).toHaveAttribute('aria-checked', 'false');
-
-  fireEvent.click(screen.getByRole('button', { name: 'Export to Facebook' }));
-  await waitFor(() => expect(projectsApi.export).toHaveBeenCalledWith(7, ['facebook']));
 });
