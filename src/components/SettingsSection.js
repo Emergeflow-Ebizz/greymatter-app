@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { notificationsApi, plansApi, settingsApi, usersApi } from '../api';
 import { errorMessage } from '../api/client';
-import { CONTENT_TYPES, LANGUAGES, OFFERED_CONTENT_TYPES, SPECIALIZATIONS, TONES, initials, relativeTime } from '../lib/format';
+import { CONTENT_TYPES, LANGUAGES, SPECIALIZATIONS, TONES, initials, relativeTime } from '../lib/format';
 import ImagePickRow from './ImagePickRow';
 import BrandColorPanel from './BrandColorPanel';
 import { chosenColours } from '../lib/studioDesign';
@@ -216,8 +216,7 @@ function ContentSection() {
           <div className="card form">
             <Field label="Default format">
               <select className="select" value={prefs.default_content_type} onChange={(e) => patch({ default_content_type: e.target.value }, 'Default format saved.')}>
-                {CONTENT_TYPES.filter((t) => OFFERED_CONTENT_TYPES.includes(t) || t.value === prefs.default_content_type)
-                  .map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                {CONTENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
             </Field>
             <Field label="Default tone">

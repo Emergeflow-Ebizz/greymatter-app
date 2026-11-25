@@ -15,7 +15,7 @@ import { SlideCanvas, brandLockup } from './ContentStudio';
 import ExportSuccess from './ExportSuccess';
 import Loader from './Loader';
 import { DEFAULT_DESIGN, backgroundCss, brandGradient, brandKit } from '../lib/studioDesign';
-import { download, exportProjectFiles, fileSlug, postSlide, scriptText } from '../lib/slideExport';
+import { download, exportProjectFiles, fileSlug, postSlide } from '../lib/slideExport';
 
 const ASSET_LABELS = {
   carousel: 'Carousel', reel: 'Reel', script: 'Video script', images: 'Images', post: 'Post', caption: 'Caption',
@@ -285,18 +285,10 @@ export default function ProjectDetail() {
   const inReview = project.status === 'In Review';
   // Approving in the app: always once approved (to show it), or when the doctor chose to.
   const showSelfApprove = approved || selfApprove || !EMAIL_APPROVAL;
-  // Only finished pictures can be posted. A reel or video script is something to film, so
-  // it never goes to Instagram or Facebook; a project with nothing postable only saves to
-  // this device.
-  const postable = assets.some((a) => ['carousel', 'post', 'images'].includes(a.key));
-  const reelBeats = assets.find((a) => a.key === 'reel')?.content?.beats;
-  const hasReel = assets.some((a) => a.key === 'reel');
-  const shownDestinations = postable ? DESTINATIONS : [];
-  const chosen = postable ? destination : 'device';
   // One destination at a time: picking one replaces the last.
-  const destinations = [chosen];
-  const deviceOn = chosen === 'device';
-  const platforms = DESTINATIONS.filter((d) => d.value === chosen).map((d) => d.label);
+  const destinations = [destination];
+  const deviceOn = destination === 'device';
+  const platforms = DESTINATIONS.filter((d) => d.value === destination).map((d) => d.label);
 
   // "Save to device" is made here in the browser: one .zip with every asset at full size
   // (see exportProjectFiles). It downloads before the export is recorded, so a file that
@@ -508,21 +500,21 @@ export default function ProjectDetail() {
         <section className="card" style={{ padding: '14px 16px 16px' }}>
           <span className="day-name">Export to</span>
           <div role="radiogroup" aria-label="Export to">
-            {shownDestinations.length > 0 && <div className="grid-2 mt-12">
-              {shownDestinations.map((d) => (
+            <div className="grid-2 mt-12">
+              {DESTINATIONS.map((d) => (
                 <button
                   key={d.value}
                   type="button"
                   role="radio"
-                  aria-checked={chosen === d.value}
-                  className={`toggle-tile ${chosen === d.value ? 'on' : ''}`}
+                  aria-checked={destination === d.value}
+                  className={`toggle-tile ${destination === d.value ? 'on' : ''}`}
                   onClick={() => setDestination(d.value)}
                 >
                   <svg {...svgProps}>{d.icon}</svg>
                   {d.label}
                 </button>
               ))}
-            </div>}
+            </div>
             <button type="button" role="radio" aria-checked={deviceOn} className={`toggle-tile toggle-wide ${deviceOn ? 'on' : ''}`}
               onClick={() => setDestination('device')}>
               <svg {...svgProps} width={20} height={20}><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 19h16" /></svg>
@@ -535,16 +527,6 @@ export default function ProjectDetail() {
           <p className="note" style={{ color: 'var(--muted)', marginTop: 11 }}>
             {deviceOn ? 'The original files, saved to this device.' : `Sized for ${platforms[0]} on export.`}
           </p>
-          {!deviceOn && hasReel && (
-            <div className="banner banner-warn row gap-8" role="alert" style={{ marginTop: 10, alignItems: 'flex-start' }}>
-              <svg {...svgProps} width={18} height={18} aria-hidden="true" style={{ flex: 'none', color: 'var(--warn)' }}>
-                <path d="M12 3 2.5 20h19L12 3Z" /><path d="M12 10v4.5" /><path d="M12 17.5h.01" />
-              </svg>
-              <span>
-                {hasCarousel ? 'The carousel' : 'Your images'} and caption go to {platforms[0]}. The reel script isn&apos;t posted; save it to your device to film it.
-              </span>
-            </div>
-          )}
         </section>
       )}
 
@@ -555,16 +537,7 @@ export default function ProjectDetail() {
       )}
 
       {working && <Loader overlay label={working[0]} sub={working[1]} />}
-      {exported !== null && (
-        <ExportSuccess
-          destinations={exported}
-          onDone={() => navigate('/projects')}
-          action={exported !== 'this device' && reelBeats?.length ? {
-            label: 'Download reel script',
-            onClick: () => download(new Blob([scriptText(reelBeats)], { type: 'text/plain' }), `${slug(project.name)}-reel-script.txt`),
-          } : null}
-        />
-      )}
+      {exported !== null && <ExportSuccess destinations={exported} onDone={() => navigate('/projects')} />}
       {approvalDialog && (
         <ApprovalDialog projects={[project]} resend={approvalDialog === 'resend'} onSent={approvalSent} onClose={() => setApprovalDialog(null)} />
       )}

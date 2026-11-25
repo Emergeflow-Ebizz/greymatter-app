@@ -10,13 +10,6 @@ export const CONTENT_TYPES = [
   { value: 'Single Post', label: 'Single post' },
 ];
 
-// Types not offered for now: they stay in CONTENT_TYPES so older projects that made them
-// still show their names. Take a type out of this list to offer it again.
-export const HIDDEN_CONTENT_TYPES = ['Video script', 'Images', 'Single Post'];
-
-// The types a doctor can pick when creating content or setting a default.
-export const OFFERED_CONTENT_TYPES = CONTENT_TYPES.filter((t) => !HIDDEN_CONTENT_TYPES.includes(t.value));
-
 // What "Generate" makes for each content type (the backend's ASSETS_BY_CONTENT_TYPE).
 export const CONTENT_TYPE_OUTPUT = {
   All: 'Everything: carousel, reel, video script, single post and caption. The carousel pictures run across its slides.',

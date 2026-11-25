@@ -1,34 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import '../styles/feedback.css';
 
 const REDIRECT_MS = 5000;
 
 // Shown once an export goes through: a doctor with a tick, then on to the projects list
-// after 5 seconds, or straight away on any click, tap or key. An optional action (such as
-// "Download reel script") is a button that doesn't leave: using it stops the countdown,
-// and the next click anywhere else goes on to the projects.
-export default function ExportSuccess({ destinations, onDone, action = null }) {
+// after 5 seconds, or straight away on any click, tap or key.
+export default function ExportSuccess({ destinations, onDone }) {
   const done = useRef(onDone);
   done.current = onDone;
-  const timer = useRef(null);
-  const [held, setHeld] = useState(false);
-
-  const runAction = () => {
-    window.clearTimeout(timer.current);
-    setHeld(true);
-    action.onClick();
-  };
 
   useEffect(() => {
     const finish = () => done.current();
-    timer.current = window.setTimeout(finish, REDIRECT_MS);
+    const timer = window.setTimeout(finish, REDIRECT_MS);
     // Added after this click/keypress has finished, so the export click itself doesn't count.
     const arm = window.setTimeout(() => {
       window.addEventListener('pointerdown', finish);
       window.addEventListener('keydown', finish);
     }, 0);
     return () => {
-      window.clearTimeout(timer.current);
+      window.clearTimeout(timer);
       window.clearTimeout(arm);
       window.removeEventListener('pointerdown', finish);
       window.removeEventListener('keydown', finish);
@@ -70,16 +60,8 @@ export default function ExportSuccess({ destinations, onDone, action = null }) {
         <p id="export-success-sub" className="export-sub">
           {destinations ? `Your content is on its way to ${destinations}.` : 'Your content was exported.'}
         </p>
-        {action && (
-          <button type="button" className="btn btn-secondary btn-md mt-12" onPointerDown={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()} onClick={runAction}>
-            {action.label}
-          </button>
-        )}
-        {!held && <div className="export-progress" aria-hidden="true"><span style={{ animationDuration: `${REDIRECT_MS}ms` }} /></div>}
-        <p className="export-hint">
-          {held ? 'Click anywhere to go to your projects.' : 'Taking you to your projects. Click anywhere to go now.'}
-        </p>
+        <div className="export-progress" aria-hidden="true"><span style={{ animationDuration: `${REDIRECT_MS}ms` }} /></div>
+        <p className="export-hint">Taking you to your projects. Click anywhere to go now.</p>
       </div>
     </div>
   );

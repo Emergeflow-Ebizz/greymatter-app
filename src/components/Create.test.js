@@ -181,17 +181,19 @@ describe('content types', () => {
     const pressed = (name) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
 
     fireEvent.click(screen.getByRole('button', { name: 'Reel content' }));
-    expect([pressed('Carousel'), pressed('Reel content')]).toEqual(['true', 'true']);
-    expect(screen.getByText(/a carousel and a reel script of up to 60 seconds, plus one caption for them all/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Video script' }));
+    expect([pressed('Carousel'), pressed('Reel content'), pressed('Video script')]).toEqual(['true', 'true', 'true']);
+    expect(screen.getByText(/a carousel, a reel script of up to 60 seconds and a video script of the length you choose, plus one caption for them all/i)).toBeInTheDocument();
 
     // Tapping one again leaves it out.
     fireEvent.click(screen.getByRole('button', { name: 'Carousel' }));
     expect(pressed('Carousel')).toBe('false');
 
     await generateIdeas();
-    expect(projectsApi.ideas.mock.calls[0][0].content_types).toEqual(['Reel content']);
+    expect(projectsApi.ideas.mock.calls[0][0].content_types).toEqual(['Reel content', 'Video script']);
+    expect(screen.getByText(/Reel content and Video script/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: SELECT }));
-    await waitFor(() => expect(projectsApi.create).toHaveBeenCalledWith(expect.objectContaining({ content_types: ['Reel content'] })));
+    await waitFor(() => expect(projectsApi.create).toHaveBeenCalledWith(expect.objectContaining({ content_types: ['Reel content', 'Video script'] })));
     // No carousel: straight to the project page, without asking about the studio.
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/projects/9', { replace: true }));
     expect(studioApi.access).not.toHaveBeenCalled();
@@ -200,14 +202,7 @@ describe('content types', () => {
   it('offers no All: every type can be picked on its own', () => {
     renderCreate();
     expect(screen.queryByRole('button', { name: 'All' })).not.toBeInTheDocument();
-    expect(['Carousel', 'Reel content'].map((name) => screen.getByRole('button', { name }))).toHaveLength(2);
-  });
-
-  it('hides video script, images and single post for now', () => {
-    renderCreate();
-    ['Video script', 'Images', 'Single post'].forEach((name) => {
-      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
-    });
+    expect(['Carousel', 'Reel content', 'Video script', 'Images', 'Single post'].map((name) => screen.getByRole('button', { name }))).toHaveLength(5);
   });
 
   it('needs at least one type before writing ideas', async () => {

@@ -524,15 +524,11 @@ export async function exportProjectFiles({ fileStem, design, kit, brand, carouse
   const encoder = new TextEncoder();
   for (const [name, beats] of Object.entries(scripts)) {
     if (!beats?.length) continue;
-    files.push({ name: `${fileStem}/${fileStem}-${name}.txt`, bytes: encoder.encode(scriptText(beats)) });
+    const text = beats.map((b) => `${b.t}  ${b.label}\n${b.text}`).join('\n\n');
+    files.push({ name: `${fileStem}/${fileStem}-${name}.txt`, bytes: encoder.encode(text) });
   }
   if (!files.length) throw new Error('This project has nothing to save yet.');
   return zipFiles(files);
-}
-
-// A reel or video script as plain text: each beat's time and label, then its words.
-export function scriptText(beats) {
-  return beats.map((b) => `${b.t}  ${b.label}\n${b.text}`).join('\n\n');
 }
 
 export function download(blob, filename) {
