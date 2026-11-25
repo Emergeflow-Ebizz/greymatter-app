@@ -7,7 +7,7 @@ import { useToast } from '../context/ToastContext';
 import { plansApi, projectsApi, settingsApi, studioApi, templatesApi } from '../api';
 import { errorMessage } from '../api/client';
 import {
-  AUDIENCES, CAROUSEL_SLIDES, CONTENT_TYPES, LANGUAGES, TONES, VIDEO_SECONDS, contentTypesLabel, contentTypesOutput,
+  AUDIENCES, CAROUSEL_SLIDES, LANGUAGES, OFFERED_CONTENT_TYPES, TONES, VIDEO_SECONDS, contentTypesLabel, contentTypesOutput,
   durationLabel, makesCarousel, makesVideoScript,
 } from '../lib/format';
 import Loader from './Loader';
@@ -262,7 +262,7 @@ export default function Create() {
     settingsApi.get()
       .then((s) => setForm((f) => ({
         ...f,
-        content_types: s.default_content_type !== 'All' && CONTENT_TYPES.some((t) => t.value === s.default_content_type) ? [s.default_content_type] : f.content_types,
+        content_types: s.default_content_type !== 'All' && OFFERED_CONTENT_TYPES.some((t) => t.value === s.default_content_type) ? [s.default_content_type] : f.content_types,
         tone: TONES.includes(s.default_tone) ? s.default_tone : f.tone,
         // The language picked last time (saved when ideas are made).
         language: LANGUAGES.some((l) => l.value === s.default_language) ? s.default_language : f.language,
@@ -575,7 +575,7 @@ export default function Create() {
           <span className="label label-chips">Content type</span>
           <div className="row gap-8 wrap">
             {/* Every type can be picked together, so there's no separate "All". */}
-            {CONTENT_TYPES.filter((t) => t.value !== 'All').map((t) => (
+            {OFFERED_CONTENT_TYPES.filter((t) => t.value !== 'All').map((t) => (
               <button
                 type="button"
                 key={t.value}
