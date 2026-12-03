@@ -544,6 +544,9 @@ button.setting-row:hover { background: var(--canvas); }
 /* Template picker: a designed template's four slides above its details. */
 .template-row.designed { flex-direction: column; }
 .template-preview { border-radius: 8px; overflow: hidden; box-shadow: 0 2px 10px rgba(17, 25, 40, .12); }
+/* An uploaded design's pages, side by side (page 1 is the cover); scrolls when there are many. */
+.design-pages { display: flex; gap: 6px; padding: 6px; background: var(--blue-50, #EEF4FB); overflow-x: auto; }
+.design-pages img { flex: none; width: 96px; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 6px; background: #fff; }
 
 /* Weekly plan: a trending topic's 7-day series, and the part of it in next week. */
 .pill-series { background: var(--blue-50); color: var(--primary); border: 1px solid var(--blue-200); }

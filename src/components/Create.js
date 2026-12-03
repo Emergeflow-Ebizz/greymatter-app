@@ -163,6 +163,9 @@ function IdeaStack({ ideas, picked, onPick, refined = {} }) {
   );
 }
 
+// A template whose design the admin uploaded (a PDF or image): its pages go behind the slides.
+const hasUploadedDesign = (t) => !t?.layout && Array.isArray(t?.design_pages) && t.design_pages.length > 0;
+
 // Templates design carousels, so the library lists only the carousel ones.
 function TemplatesDialog({ templates, selectedId, onPick, onClose }) {
   const navigate = useNavigate();
@@ -180,11 +183,18 @@ function TemplatesDialog({ templates, selectedId, onPick, onClose }) {
       <div className="dialog-list" style={{ marginTop: 14 }}>
         {shown.length === 0 && <div className="empty-dashed" style={{ marginTop: 0 }}>No carousel templates yet.</div>}
         {shown.map((t) => (
-          <div key={t.id} className={`template-row tier-${t.required_tier} ${t.layout ? 'designed' : ''}`}>
-            {/* A designed template shows its own slides, with sample content. */}
+          <div key={t.id} className={`template-row tier-${t.required_tier} ${t.layout || hasUploadedDesign(t) ? 'designed' : ''}`}>
+            {/* A designed template shows its own slides, with sample content; an uploaded
+                design shows its pages (page 1 is the cover). */}
             {t.layout
               ? <div className="template-preview" aria-hidden="true"><TemplateStrip layout={t.layout} /></div>
-              : <div className="template-thumb"><i /><div><i /><i style={{ width: '80%' }} /><i style={{ width: '55%' }} /></div></div>}
+              : hasUploadedDesign(t)
+                ? (
+                  <div className="template-preview design-pages" aria-hidden="true">
+                    {t.design_pages.map((url) => <img key={url} src={url} alt="" loading="lazy" />)}
+                  </div>
+                )
+                : <div className="template-thumb"><i /><div><i /><i style={{ width: '80%' }} /><i style={{ width: '55%' }} /></div></div>}
             <div>
               <div className="row gap-8">
                 <span className={`tier-badge ${t.required_tier}`}>{t.required_tier}</span>
@@ -747,7 +757,7 @@ export default function Create() {
           onPick={(t) => {
             setForm((f) => ({ ...f, template_id: t.id, content_types: templateFits(t.category, f.content_types) ? f.content_types : [...f.content_types.filter((x) => x !== 'All'), t.category] }));
             setOverlay(null);
-            toast(t.layout
+            toast(t.layout || hasUploadedDesign(t)
               ? `Template “${t.name}” selected. The carousel will be made in its design.`
               : `Template “${t.name}” selected.`);
           }}
