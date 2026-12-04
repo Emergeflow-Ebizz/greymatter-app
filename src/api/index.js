@@ -1,5 +1,5 @@
 import axios from 'axios';
-import client, { API_BASE_URL } from './client';
+import client, { API_BASE_URL, CSRF_HEADERS, PLATFORM_HEADERS } from './client';
 
 const data = (promise) => promise.then((res) => res.data);
 
@@ -29,11 +29,24 @@ export const authApi = {
   // and the emailed code is exchanged for tokens here.
   verifyLogin: (challengeId, code) => data(client.post('/auth/login/verify', { challenge_id: challengeId, code })),
   resendLoginCode: (challengeId) => data(client.post('/auth/login/resend', { challenge_id: challengeId })),
-  // Ends this browser's session on the server (refresh token revoked, access token rejected).
-  // Tokens are passed in, not read by the interceptor: axios runs request interceptors
-  // asynchronously, by which point sign-out has already cleared them from storage.
-  logout: ({ access, refresh }) =>
-    client.post('/auth/logout', { refresh_token: refresh }, { headers: { Authorization: `Bearer ${access}` } }),
+  // Ends this browser's session on the server: the server revokes the refresh cookie's
+  // session and clears the cookie. The access token is passed in, not read by the
+  // interceptor: axios runs request interceptors asynchronously, by which point sign-out has
+  // already cleared it from memory.
+  logout: (access) =>
+    client.post('/auth/logout', undefined, {
+      withCredentials: true,
+      headers: { ...CSRF_HEADERS, ...(access ? { Authorization: `Bearer ${access}` } : {}) },
+    }),
+  // Signed in: other sessions are signed out. 403 code "reauth_required" if the current
+  // password is wrong, 422 if the new one breaks the password rule.
+  changePassword: (currentPassword, newPassword) =>
+    client.post('/auth/password/change', { current_password: currentPassword, new_password: newPassword }),
+  // Always 202, whether or not an account has that email.
+  requestPasswordReset: (email) => client.post('/auth/password/reset', { email }),
+  // The token from the emailed link's fragment; 400 if it is wrong or expired.
+  confirmPasswordReset: (token, newPassword) =>
+    client.post('/auth/password/reset/confirm', { token, new_password: newPassword }),
 };
 
 const fileForm = (file) => {
@@ -93,6 +106,8 @@ export const projectsApi = {
   updateAsset: (id, key, content) => data(client.patch(`/projects/${id}/assets/${key}`, { content })),
   approveStrategy: (id) => data(client.post(`/projects/${id}/strategy/approve`)),
   regenerateAsset: (id, key) => data(client.post(`/projects/${id}/assets/${key}/regenerate`)),
+  // "Expand on this idea" on a reel or video script: every line kept, a few sentences added (2 credits).
+  expandAsset: (id, key) => data(client.post(`/projects/${id}/assets/${key}/expand`)),
   // Carousel background: 'image' = fresh AI backgrounds (credits), 'gradient' = the brand gradient (free),
   // 'restore' = back to the pictures the slides had before the gradient (free).
   setCarouselBackground: (id, mode) => data(client.post(`/projects/${id}/carousel/background`, { mode })),
@@ -147,16 +162,17 @@ export const settingsApi = {
 
 // Doctor approval by email. `send` (signed in) emails one link for several In Review projects:
 // {project_ids, email?, message?} -> {id, project_ids, sent_to, expires_at}.
-// `review` is the public page behind that link: a plain axios call with no sign-in header and
-// none of the client's refresh / sign-out handling (the reviewer isn't signed in).
+// `review` is the public page behind that link: a plain axios call with no sign-in header, no
+// cookies and none of the client's refresh / sign-out handling (the reviewer isn't signed in).
 const reviewUrl = (token) => `${API_BASE_URL}/approvals/review/${encodeURIComponent(token)}`;
+const reviewConfig = { headers: PLATFORM_HEADERS, withCredentials: false };
 export const approvalsApi = {
   send: (projectIds, { email, message } = {}) =>
     data(client.post('/approvals', { project_ids: projectIds, email: email || null, message: message || null })),
   review: {
     // -> {doctor, message, expires_at, items: [{project, workspace, decision, comment}]}; 404 unknown, 410 expired.
-    get: (token) => data(axios.get(reviewUrl(token))),
+    get: (token) => data(axios.get(reviewUrl(token), reviewConfig)),
     // decisions: [{project_id, approved, comment?}] -> the same shape as get.
-    decide: (token, decisions) => data(axios.post(reviewUrl(token), { decisions })),
+    decide: (token, decisions) => data(axios.post(reviewUrl(token), { decisions }, reviewConfig)),
   },
 };

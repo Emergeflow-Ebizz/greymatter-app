@@ -66,27 +66,75 @@ const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.
 
 const SWIPE_DISTANCE = 70; // px a drag must travel to count as a swipe
 
+// How many ideas the deck holds. They are written one at a time: the first on "Generate
+// ideas", each next one only when the doctor moves past the last one written.
+const IDEA_TOTAL = 5;
+
+// What the loader says while an idea is written, a line at a time.
+const IDEA_STEPS = [
+  'Reading your topic and choices',
+  'Looking for a fresh angle',
+  'Writing a hook patients stop for',
+  'Shaping the plan',
+];
+const IDEA_STEPS_NEXT = ['Setting aside the angles you’ve seen', ...IDEA_STEPS.slice(1)];
+
+// The front card while an idea is being written: a glowing spark, the idea's number, a
+// status line that moves on every couple of seconds, and the card's shape filling in.
+function IdeaLoader({ number, total }) {
+  const steps = number > 1 ? IDEA_STEPS_NEXT : IDEA_STEPS;
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setAt((i) => Math.min(i + 1, steps.length - 1)), 1800);
+    return () => clearInterval(timer);
+  }, [steps.length]);
+  return (
+    <div className="idea-card on idea-top idea-loading" role="status" aria-label={`Writing idea ${number} of ${total}`}>
+      <span className="idea-spark" aria-hidden="true">
+        <span className="idea-spark-ring" />
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+          <path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9z" />
+          <path d="M18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" opacity=".75" />
+        </svg>
+      </span>
+      <span className="idea-text grow">
+        <span className="idea-loading-kicker">Idea {number} of {total}</span>
+        <span key={at} className="idea-loading-step">{steps[at]}…</span>
+        <span className="idea-skeleton" style={{ width: '62%' }} />
+        <span className="idea-skeleton" style={{ width: '88%' }} />
+        <span className="idea-skeleton" style={{ width: '74%' }} />
+        <span className="idea-loading-bar"><span /></span>
+      </span>
+    </div>
+  );
+}
+
 // The ideas as a stacked deck: the pick in front, in full, and the next ones (up to three)
 // stacked behind it, their top edges peeking out above, each a little narrower. Swiping the
 // front card (left: next, right: previous) sends it off and brings the next one up; a tap on
-// a card behind brings that idea to the front; the dots, arrows and arrow keys work too, all
-// of them round the ends.
-function IdeaStack({ ideas, picked, onPick, refined = {} }) {
+// a card behind brings that idea to the front; the dots, arrows and arrow keys work too.
+// Going past the last idea written asks for the next one (`onMore`) until there are five;
+// after that the deck goes round the ends.
+function IdeaStack({ ideas, picked, onPick, onMore, loading = false, total = IDEA_TOTAL, refined = {} }) {
   const count = ideas.length;
-  const idea = ideas[picked];
-  const behind = Math.min(3, count - 1);
+  const idea = loading ? null : ideas[picked];
+  const behind = Math.min(3, total - 1);
   const [drag, setDrag] = useState(null); // {x0, dx} while the front card is held
   const [leaving, setLeaving] = useState(null); // 'left' | 'right' while it flies off
 
   const go = (i) => onPick(((i % count) + count) % count);
-  const step = (dir) => go(picked + dir);
+  const step = (dir) => {
+    if (loading || !count) return;
+    if (dir > 0 && picked === count - 1 && count < total) onMore();
+    else go(picked + dir);
+  };
   const onKeyDown = (e) => {
     if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
   };
 
   const onPointerDown = (e) => {
-    if (count < 2 || leaving || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (loading || !count || leaving || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     setDrag({ x0: e.clientX, dx: 0 });
   };
@@ -107,26 +155,37 @@ function IdeaStack({ ideas, picked, onPick, refined = {} }) {
   };
 
   const layers = Array.from({ length: behind }, (_, j) => behind - j); // farthest first
+  // A card behind: an idea already written comes to the front; past the last one, the next
+  // idea is written (until there are five, then the deck goes round).
+  const pickBehind = (k) => {
+    if (loading || !count) return;
+    const i = picked + k;
+    if (i < count) onPick(i);
+    else if (count < total) onMore();
+    else onPick(i % count);
+  };
 
   return (
     <div className="idea-deck" role="region" aria-roledescription="carousel" aria-label="Ideas" tabIndex={0}
       onKeyDown={onKeyDown} style={{ '--behind': behind }}>
       <div className="idea-stack">
         {layers.map((k) => {
-          const i = (picked + k) % count;
+          const i = picked + k;
+          const known = count ? ideas[i < count || count < total ? i : i % count] : null;
           return (
             // A mouse and touch shortcut; the dots below are the accessible way to the same idea.
-            <div key={`layer-${k}`} className="idea-layer" aria-hidden="true" title={ideas[i].title}
-              style={{ '--k': k }} onClick={() => onPick(i)} />
+            <div key={`layer-${k}`} className={`idea-layer ${known ? '' : 'idea-layer-new'}`} aria-hidden="true"
+              title={known?.title || 'Next idea'} style={{ '--k': k }} onClick={() => pickBehind(k)} />
           );
         })}
+        {loading ? <IdeaLoader number={count + 1} total={total} /> : (
         <div
           key={picked}
           className={`idea-card on idea-top ${drag ? 'dragging' : ''} ${leaving ? `leaving-${leaving}` : ''}`}
           style={drag ? { transform: `translateX(${drag.dx}px) rotate(${drag.dx / 28}deg)` } : undefined}
           role="group"
           aria-roledescription="slide"
-          aria-label={`Idea ${picked + 1} of ${count}`}
+          aria-label={`Idea ${picked + 1} of ${total}`}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -141,24 +200,39 @@ function IdeaStack({ ideas, picked, onPick, refined = {} }) {
             {refined[picked] && <span className="idea-refined">Refined with: “{refined[picked]}”</span>}
           </span>
         </div>
+        )}
       </div>
-      {count > 1 && (
-        <div className="idea-pager">
-          <button type="button" className="idea-arrow" aria-label="Previous idea" onClick={() => step(-1)}>
-            <ChevronLeftIcon width={16} height={16} strokeWidth={2.2} />
-          </button>
-          <div className="idea-dots">
-            {ideas.map((item, i) => (
-              <button key={i} type="button" className={`idea-dot ${i === picked ? 'on' : ''}`} aria-label={`Idea ${i + 1}: ${item.title}`}
-                aria-current={i === picked ? 'true' : undefined} onClick={() => onPick(i)} />
-            ))}
-          </div>
-          <button type="button" className="idea-arrow" aria-label="Next idea" onClick={() => step(1)}>
-            <ChevronRightIcon width={16} height={16} strokeWidth={2.2} />
-          </button>
-          <span className="sr-only" aria-live="polite">Idea {picked + 1} of {count}</span>
+      <div className="idea-pager">
+        <button type="button" className="idea-arrow" aria-label="Previous idea" disabled={loading || count < 2} onClick={() => step(-1)}>
+          <ChevronLeftIcon width={16} height={16} strokeWidth={2.2} />
+        </button>
+        <div className="idea-dots">
+          {Array.from({ length: total }, (_, i) => {
+            const item = ideas[i];
+            if (item) {
+              return (
+                <button key={i} type="button" className={`idea-dot ${!loading && i === picked ? 'on' : ''}`}
+                  aria-label={`Idea ${i + 1}: ${item.title}`} aria-current={!loading && i === picked ? 'true' : undefined}
+                  disabled={loading} onClick={() => onPick(i)} />
+              );
+            }
+            const writing = loading && i === count;
+            // The next idea's dot writes it; the ones after it wait their turn.
+            return (
+              <button key={i} type="button" className={`idea-dot idea-dot-new ${writing ? 'writing' : ''}`}
+                aria-label={writing ? `Writing idea ${i + 1}` : `Write idea ${i + 1}`}
+                disabled={loading || i !== count} onClick={onMore} />
+            );
+          })}
         </div>
-      )}
+        <button type="button" className="idea-arrow" aria-label="Next idea"
+          disabled={loading || !count} onClick={() => step(1)}>
+          <ChevronRightIcon width={16} height={16} strokeWidth={2.2} />
+        </button>
+        <span className="sr-only" aria-live="polite">
+          {loading ? `Writing idea ${count + 1} of ${total}` : `Idea ${picked + 1} of ${total}`}
+        </span>
+      </div>
     </div>
   );
 }
@@ -237,8 +311,10 @@ export default function Create() {
   // false, or what's running: 'ideas' | 'refine' | 'accept' | 'generate' | 'studio'.
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  // The ideas step: five ideas for the form's choices; the one on top is picked to create the project.
+  // The ideas step: up to five ideas for the form's choices, written one at a time; the one on
+  // top is picked to create the project. `starting` while the first one is being written.
   const [ideas, setIdeas] = useState(null);
+  const [starting, setStarting] = useState(false);
   const [picked, setPicked] = useState(0);
   // What each refined idea was refined with, by its place in the list.
   const [refined, setRefined] = useState({});
@@ -421,15 +497,39 @@ export default function Create() {
     else setError(errorMessage(err));
   };
 
-  // "Generate ideas": five ideas for the choices.
+  // "Generate ideas": the first idea for the choices. The deck shows at once, with the loader
+  // on top, so the doctor watches it being written instead of waiting on the form.
   const fetchIdeas = async () => {
     setBusy('ideas');
+    setStarting(true);
     setError('');
     try {
-      const { ideas: next } = await projectsApi.ideas({ ...choices(), details: '', previous: [] });
-      showIdeas(next);
+      const { ideas: next } = await projectsApi.ideas({ ...choices(), details: '', previous: [], count: 1 });
+      showIdeas(next.slice(0, 1));
       setPicked(0);
       setRefined({});
+    } catch (err) {
+      failed(err);
+    } finally {
+      setStarting(false);
+      setBusy(false);
+    }
+  };
+
+  // The next idea, only when the doctor moves past the last one. One small request: the
+  // choices and the titles already shown (so it takes another angle), never the full ideas.
+  const fetchNextIdea = async () => {
+    if (busy || !ideas || ideas.length >= IDEA_TOTAL) return;
+    const shown = ideas;
+    setBusy('next');
+    setError('');
+    try {
+      const { ideas: next } = await projectsApi.ideas({
+        ...choices(), details: '', previous: shown.map((i) => i.title), count: 1,
+      });
+      if (!next?.length) throw new Error('No idea came back. Please try again.');
+      setIdeas([...shown, next[0]]);
+      setPicked(shown.length);
     } catch (err) {
       failed(err);
     } finally {
@@ -530,7 +630,7 @@ export default function Create() {
 
   return (
     <Layout kicker="AI ideation" title="Create content" onBack={back}>
-      {ideas ? (
+      {ideas || starting ? (
         <section className="card">
           <div className="card-head">
             <div>
@@ -544,11 +644,12 @@ export default function Create() {
             {makesCarousel(form.content_types) ? ` (${form.slide_count} slides)` : ''}
             {makesVideoScript(form.content_types) ? ` (${durationLabel(form.video_seconds)} video)` : ''} · {form.language} · {form.audience} · {form.tone}
           </p>
-          <IdeaStack ideas={ideas} picked={picked} onPick={setPicked} refined={refined} />
+          <IdeaStack ideas={ideas || []} picked={picked} onPick={setPicked} onMore={fetchNextIdea}
+            loading={busy === 'ideas' || busy === 'next'} refined={refined} />
           {error && <div className="banner banner-error mt-12">{error}</div>}
           <div className="idea-actions">
-            <button type="button" className="btn btn-secondary btn-lg" disabled={Boolean(busy)} onClick={() => setOverlay('refine')}>Refine</button>
-            <button type="button" className="btn btn-primary btn-lg" disabled={Boolean(busy) || !ideas[picked]} onClick={accept}>Select idea &amp; generate content</button>
+            <button type="button" className="btn btn-secondary btn-lg" disabled={Boolean(busy) || !ideas?.[picked]} onClick={() => setOverlay('refine')}>Refine</button>
+            <button type="button" className="btn btn-primary btn-lg" disabled={Boolean(busy) || !ideas?.[picked]} onClick={accept}>Select idea &amp; generate content</button>
           </div>
         </section>
       ) : (
@@ -723,9 +824,9 @@ export default function Create() {
       </form>
       )}
 
-      {busy && (
+      {/* Ideas are written in the deck itself (IdeaLoader); everything else covers the page. */}
+      {busy && busy !== 'ideas' && busy !== 'next' && (
         <Loader overlay {...{
-          ideas: { label: `Drafting ideas for ${form.topic.trim() || 'your topic'}…`, sub: 'Five different angles to choose from. This can take a few seconds.' },
           refine: { label: 'Refining this idea…', sub: 'Only the idea you picked changes, following your description.' },
           accept: { label: 'Setting up your project…', sub: 'Saving the idea and your reference images.' },
           generate: { label: 'Creating your content…', sub: 'Writing the copy and designing the images. This can take up to a minute.' },

@@ -149,6 +149,15 @@ function CarouselBackgroundChoice({ content, studio, busy, onPick }) {
   );
 }
 
+// When a script's last beat ends ("45-75s" -> 75), or null when it can't be read.
+function scriptSeconds(beats) {
+  const match = /(\d+(?:\.\d+)?)\s*s?\s*$/.exec(String(beats?.[beats.length - 1]?.t || ''));
+  return match ? Math.round(Number(match[1])) : null;
+}
+
+// A reel or video script can be expanded: every line kept, a few sentences added.
+const EXPANDABLE = ['reel', 'script'];
+
 export function AssetBody({ asset, studio, user }) {
   const c = asset.content || {};
   if (asset.status !== 'ready') {
@@ -172,7 +181,7 @@ export function AssetBody({ asset, studio, user }) {
   if (c.beats) {
     return (
       <>
-        {asset.key === 'reel' && <p className="fine">A reel of up to 60 seconds.</p>}
+        {asset.key === 'reel' && <p className="fine">A reel of about {scriptSeconds(c.beats) || 60} seconds.</p>}
         {c.beats.map((b, i) => (
           <div key={i} className="beat">
             <span className="beat-time">{b.t}</span>
@@ -338,6 +347,10 @@ export default function ProjectDetail() {
     run(`regen-${active.key}`, () => projectsApi.regenerateAsset(project.id, active.key), `${ASSET_LABELS[active.key]} regenerated.`);
   };
   const regenKey = `regen-${active?.key}`;
+  const expand = () => {
+    run(`expand-${active.key}`, () => projectsApi.expandAsset(project.id, active.key), `${ASSET_LABELS[active.key]} expanded.`);
+  };
+  const expandKey = `expand-${active?.key}`;
   const approvalSent = async () => {
     setApprovalDialog(null);
     setSelfApprove(false);
@@ -442,10 +455,21 @@ export default function ProjectDetail() {
               Add a caption · 4 credits
             </button>
           )}
-          {active && (
+          {active && !EXPANDABLE.includes(active.key) && (
             <button className="btn btn-secondary btn-block btn-md mt-14" disabled={busy === regenKey} onClick={regenerate}>
               {busy === regenKey ? 'Regenerating…' : `Regenerate ${(ASSET_LABELS[active.key] || active.key).toLowerCase()}`}
             </button>
+          )}
+          {active && EXPANDABLE.includes(active.key) && (
+            <div className="grid-2 mt-14">
+              <button className="btn btn-secondary btn-block btn-md" disabled={busy === regenKey || busy === expandKey} onClick={regenerate}>
+                {busy === regenKey ? 'Regenerating…' : `Regenerate ${(ASSET_LABELS[active.key] || active.key).toLowerCase()}`}
+              </button>
+              <button className="btn btn-tinted btn-block btn-md" disabled={busy === regenKey || busy === expandKey || active.status !== 'ready'}
+                title="Keeps every line and adds a few sentences that go deeper · 2 credits" onClick={expand}>
+                {busy === expandKey ? 'Expanding…' : 'Expand on this idea'}
+              </button>
+            </div>
           )}
         </section>
       )}

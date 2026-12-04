@@ -8,6 +8,7 @@ import ImagePickRow from './ImagePickRow';
 import BrandColorPanel from './BrandColorPanel';
 import { CodeStep } from './Login';
 import { SPECIALIZATIONS, initials } from '../lib/format';
+import { PASSWORD_MAX, PASSWORD_RULE, passwordProblem } from '../lib/password';
 import '../styles/app.css';
 
 export default function Register() {
@@ -41,7 +42,8 @@ export default function Register() {
     const name = form.name.trim();
     if (!name) return toast.error('Add your name to continue.');
     if (!form.email.trim()) return toast.error('Add a work email to continue.');
-    if (form.password.length < 8) return toast.error('Use a password of at least 8 characters.');
+    const passwordIssue = passwordProblem(form.password);
+    if (passwordIssue) return toast.error(passwordIssue);
     if (!form.phone.trim()) return toast.error('Add a phone number to continue.');
 
     setBusy(true);
@@ -149,7 +151,8 @@ export default function Register() {
         </div>
         <div>
           <label className="label" htmlFor="password">Password <span className="req">*</span></label>
-          <input id="password" className="input" type="password" autoComplete="new-password" value={form.password} onChange={set('password')} placeholder="At least 8 characters" />
+          <input id="password" className="input" type="password" autoComplete="new-password" maxLength={PASSWORD_MAX} value={form.password} onChange={set('password')} placeholder="At least 8 characters" aria-describedby="password-rule" />
+          <p className="note" id="password-rule">{PASSWORD_RULE}</p>
         </div>
         <div>
           <label className="label" htmlFor="phone">Phone <span className="req">*</span></label>

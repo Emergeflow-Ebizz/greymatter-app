@@ -4,13 +4,14 @@ import Layout from './Layout';
 import { formatInr } from './Settings';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { notificationsApi, plansApi, settingsApi, usersApi } from '../api';
+import { authApi, notificationsApi, plansApi, settingsApi, usersApi } from '../api';
 import { errorMessage } from '../api/client';
 import { CONTENT_TYPES, LANGUAGES, OFFERED_CONTENT_TYPES, SPECIALIZATIONS, TONES, initials, relativeTime } from '../lib/format';
 import ImagePickRow from './ImagePickRow';
 import BrandColorPanel from './BrandColorPanel';
 import { chosenColours } from '../lib/studioDesign';
 import Loader from './Loader';
+import { PASSWORD_MAX, PASSWORD_RULE, passwordProblem } from '../lib/password';
 
 /* Building blocks */
 
@@ -557,10 +558,62 @@ function PlanRow({ label, plans, value, recommended }) {
   );
 }
 
+// Change password: the current one, then the new one twice. Other sessions are signed out.
+function ChangePasswordForm() {
+  const toast = useToast();
+  const blank = { current: '', next: '', confirm: '' };
+  const [form, setForm] = useState(blank);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const save = async (e) => {
+    e.preventDefault();
+    const problem = passwordProblem(form.next);
+    if (problem) return setError(problem);
+    if (form.next !== form.confirm) return setError("The new passwords don't match.");
+    setSaving(true);
+    setError('');
+    try {
+      await authApi.changePassword(form.current, form.next);
+      setForm(blank);
+      toast('Password changed. Your other sessions were signed out.');
+    } catch (err) {
+      setError(errorMessage(err, 'The password could not be changed'));
+    } finally {
+      setSaving(false);
+    }
+    return undefined;
+  };
+
+  return (
+    <form className="card form" onSubmit={save}>
+      <Field label="Current password">
+        <input className="input" type="password" autoComplete="current-password" value={form.current} onChange={set('current')} required />
+      </Field>
+      <Field label="New password" hint={PASSWORD_RULE}>
+        <input className="input" type="password" autoComplete="new-password" maxLength={PASSWORD_MAX} value={form.next} onChange={set('next')} required />
+      </Field>
+      <Field label="Confirm new password">
+        <input className="input" type="password" autoComplete="new-password" maxLength={PASSWORD_MAX} value={form.confirm} onChange={set('confirm')} required />
+      </Field>
+      {error && <div className="banner banner-error">{error}</div>}
+      <button className="btn btn-primary btn-block btn-md" disabled={saving || !form.current || !form.next || !form.confirm}>
+        {saving ? 'Saving…' : 'Change password'}
+      </button>
+    </form>
+  );
+}
+
 function SecuritySection() {
   const { user, setUser } = useAuth();
   const toast = useToast();
   const [sessions, setSessions] = useState(null);
+  // Turning two-factor off asks for the current password first.
+  const [confirmOff, setConfirmOff] = useState(false);
+  const [password, setPassword] = useState('');
+  const [offBusy, setOffBusy] = useState(false);
+  const [offError, setOffError] = useState('');
 
   useEffect(() => {
     usersApi.sessions().then(setSessions).catch(() => setSessions([]));
@@ -572,6 +625,27 @@ function SecuritySection() {
       toast(`${label} turned ${on ? 'on' : 'off'}.`);
     } catch (e) {
       toast.error(errorMessage(e));
+    }
+  };
+
+  const closeConfirmOff = () => {
+    setConfirmOff(false);
+    setPassword('');
+    setOffError('');
+  };
+
+  const turnTwoFactorOff = async (e) => {
+    e.preventDefault();
+    setOffBusy(true);
+    setOffError('');
+    try {
+      setUser(await usersApi.updateSecurity({ two_factor_enabled: false, current_password: password }));
+      closeConfirmOff();
+      toast('Two-factor authentication turned off.');
+    } catch (err) {
+      setOffError(errorMessage(err));
+    } finally {
+      setOffBusy(false);
     }
   };
 
@@ -591,8 +665,23 @@ function SecuritySection() {
     <>
       <div className="list-card">
         <ToggleRow label="Two-factor authentication" meta={`Email a 6-digit code to ${user.email} at every sign-in`} on={user.two_factor_enabled}
-          onChange={(on) => toggle('two_factor_enabled', 'Two-factor authentication', on)} />
+          onChange={(on) => (on ? toggle('two_factor_enabled', 'Two-factor authentication', true) : setConfirmOff(true))} />
       </div>
+      {confirmOff && user.two_factor_enabled && (
+        <form className="card form" onSubmit={turnTwoFactorOff}>
+          <Field label="Current password" hint="Enter your password to turn off two-factor authentication.">
+            <input className="input" type="password" autoComplete="current-password" value={password}
+              onChange={(e) => setPassword(e.target.value)} autoFocus required />
+          </Field>
+          {offError && <div className="banner banner-error">{offError}</div>}
+          <button className="btn btn-primary btn-block btn-md" disabled={offBusy || !password}>
+            {offBusy ? 'Turning off…' : 'Turn off two-factor'}
+          </button>
+          <button type="button" className="btn btn-ghost btn-block" onClick={closeConfirmOff}>Cancel</button>
+        </form>
+      )}
+      <span className="kicker mt-8">Password</span>
+      <ChangePasswordForm />
       <span className="kicker mt-8">Active sessions</span>
       <div className="list-card">
         {!sessions && <Loader label="Loading…" size={72} />}

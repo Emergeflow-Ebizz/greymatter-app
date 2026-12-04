@@ -21,9 +21,10 @@ jest.mock('./Layout', () => ({ children }) => <div>{children}</div>);
 const mockNavigate = jest.fn();
 jest.mock('react-router-dom', () => ({ ...jest.requireActual('react-router-dom'), useNavigate: () => mockNavigate }));
 
-const round = (prefix) => Array.from({ length: 5 }, (_, i) => ({
-  title: `${prefix} idea ${i + 1}`, hook: `${prefix} hook ${i + 1}`, plan: `${prefix} plan ${i + 1}`,
-}));
+const oneIdea = (prefix, n) => ({ title: `${prefix} idea ${n}`, hook: `${prefix} hook ${n}`, plan: `${prefix} plan ${n}` });
+const round = (prefix) => Array.from({ length: 5 }, (_, i) => oneIdea(prefix, i + 1));
+// The API as the web app uses it: one idea per request, numbered after the ones already shown.
+const oneByOne = (prefix) => (body) => Promise.resolve({ ideas: [oneIdea(prefix, (body.previous || []).length + 1)] });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -43,43 +44,72 @@ async function generateIdeas() {
   fireEvent.change(screen.getByLabelText('Topic'), { target: { value: '  Blood pressure basics ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Generate ideas' }));
   await screen.findByText('Pick the idea to build on');
+  await screen.findByRole('group', { name: 'Idea 1 of 5' });
 }
 
-it('shows one idea at a time, without creating a project', async () => {
-  projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
+const writing = () => document.querySelector('.idea-loading'); // eslint-disable-line testing-library/no-node-access
+// The next arrow: a new idea is written when it goes past the last one.
+async function nextIdea() {
+  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  await waitFor(() => expect(writing()).toBeNull());
+}
+
+it('writes one idea at a time: the next only when the doctor moves past the last one', async () => {
+  let release;
+  projectsApi.ideas.mockImplementationOnce((body) => new Promise((resolve) => { release = () => resolve(oneByOne('First')(body)); }));
+  projectsApi.ideas.mockImplementation(oneByOne('First'));
   renderCreate();
-  await generateIdeas();
+  fireEvent.change(screen.getByLabelText('Topic'), { target: { value: '  Blood pressure basics ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate ideas' }));
+
+  // The deck shows at once, with the loader writing idea 1 on top.
+  expect(await screen.findByRole('status', { name: 'Writing idea 1 of 5' })).toBeInTheDocument();
+  expect(screen.getByText('Idea 1 of 5', { selector: '.idea-loading-kicker' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Next idea' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: SELECT })).toBeDisabled();
+  await (async () => release())();
+  await screen.findByRole('group', { name: 'Idea 1 of 5' });
 
   expect(projectsApi.ideas).toHaveBeenCalledTimes(1);
   expect(projectsApi.ideas.mock.calls[0][0]).toMatchObject({
-    topic: 'Blood pressure basics', content_types: ['Carousel'], language: 'English', details: '', previous: [],
+    topic: 'Blood pressure basics', content_types: ['Carousel'], language: 'English', details: '', previous: [], count: 1,
   });
   expect(projectsApi.create).not.toHaveBeenCalled();
   expect(topIdea()).toBe('First idea 1');
-  // A stacked deck: the pick in front, in full; the next three stacked behind it, edges only.
   const deck = screen.getByRole('region', { name: 'Ideas' });
   expect(within(deck).getAllByRole('group')).toHaveLength(1);
-  expect(screen.getByRole('group', { name: 'Idea 1 of 5' })).toBeInTheDocument();
   expect(screen.getByText('“First hook 1”')).toBeInTheDocument();
-  expect(screen.queryByText('“First hook 2”')).not.toBeInTheDocument();
   const layers = () => deck.querySelectorAll('.idea-layer'); // eslint-disable-line testing-library/no-node-access
   expect(layers()).toHaveLength(3);
-  expect(screen.getByText('Idea 1 of 5', { selector: '.sr-only' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Refine' })).toBeInTheDocument();
+  // Five dots: one written, the next one ready to be asked for, the rest waiting.
+  expect(screen.getByRole('button', { name: 'Write idea 2' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Write idea 3' })).toBeDisabled();
 
-  // The arrows step through, round the ends.
-  const previous = screen.getByRole('button', { name: 'Previous idea' });
-  const next = screen.getByRole('button', { name: 'Next idea' });
-  fireEvent.click(next);
+  // Next writes idea 2, telling the API which idea was already shown.
+  await nextIdea();
   expect(topIdea()).toBe('First idea 2');
-  fireEvent.click(next);
-  expect(topIdea()).toBe('First idea 3');
-  fireEvent.click(previous);
-  fireEvent.click(previous);
-  fireEvent.click(previous);
-  expect(topIdea()).toBe('First idea 5');
+  expect(projectsApi.ideas).toHaveBeenCalledTimes(2);
+  expect(projectsApi.ideas.mock.calls[1][0]).toMatchObject({ previous: ['First idea 1'], count: 1 });
 
-  // A dot, a tap on a card behind (the nearest is the next idea), and the arrow keys pick too.
+  // Going back and forward again over ideas already written asks for nothing.
+  fireEvent.click(screen.getByRole('button', { name: 'Previous idea' }));
+  expect(topIdea()).toBe('First idea 1');
+  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  expect(topIdea()).toBe('First idea 2');
+  expect(projectsApi.ideas).toHaveBeenCalledTimes(2);
+
+  // Up to five, then the deck goes round the ends with no more requests.
+  await nextIdea();
+  await nextIdea();
+  await nextIdea();
+  expect(topIdea()).toBe('First idea 5');
+  expect(projectsApi.ideas).toHaveBeenCalledTimes(5);
+  expect(projectsApi.ideas.mock.calls[4][0].previous).toEqual(['First idea 1', 'First idea 2', 'First idea 3', 'First idea 4']);
+  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  expect(topIdea()).toBe('First idea 1');
+  expect(projectsApi.ideas).toHaveBeenCalledTimes(5);
+
+  // A dot, a tap on a card behind, and the arrow keys pick too.
   fireEvent.click(screen.getByRole('button', { name: 'Idea 2: First idea 2' }));
   expect(topIdea()).toBe('First idea 2');
   fireEvent.click(layers()[layers().length - 1]);
@@ -90,14 +120,27 @@ it('shows one idea at a time, without creating a project', async () => {
   expect(topIdea()).toBe('First idea 3');
 });
 
+it('a failed next idea keeps the ideas already written', async () => {
+  projectsApi.ideas.mockImplementation(oneByOne('First'));
+  renderCreate();
+  await generateIdeas();
+  projectsApi.ideas.mockRejectedValueOnce({ response: { status: 503, data: { detail: 'The AI service is busy' } } });
+
+  await nextIdea();
+  expect(await screen.findByText('The AI service is busy')).toBeInTheDocument();
+  expect(topIdea()).toBe('First idea 1');
+  await nextIdea(); // trying again works
+  expect(topIdea()).toBe('First idea 2');
+});
+
 it('selecting the idea on top creates the project, generates it and opens a carousel in the studio', async () => {
-  projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
+  projectsApi.ideas.mockImplementation(oneByOne('First'));
   projectsApi.create.mockResolvedValue({ id: 42 });
   renderCreate();
   await generateIdeas();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  await nextIdea();
+  await nextIdea();
   fireEvent.click(screen.getByRole('button', { name: SELECT }));
 
   await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/projects/42/studio', { replace: true }));
@@ -109,7 +152,7 @@ it('selecting the idea on top creates the project, generates it and opens a caro
 });
 
 it('opens the project page when the studio is not available here', async () => {
-  projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
+  projectsApi.ideas.mockImplementation(oneByOne('First'));
   projectsApi.create.mockResolvedValue({ id: 42 });
   studioApi.access.mockResolvedValue({ available: false, message: 'Web only' });
   renderCreate();
@@ -119,7 +162,7 @@ it('opens the project page when the studio is not available here', async () => {
 });
 
 it('a failed generation still opens the saved project, with the error', async () => {
-  projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
+  projectsApi.ideas.mockImplementation(oneByOne('First'));
   projectsApi.create.mockResolvedValue({ id: 42 });
   projectsApi.approveStrategy.mockRejectedValue({ response: { status: 402, data: { detail: 'Out of credits' } } });
   renderCreate();
@@ -131,13 +174,13 @@ it('a failed generation still opens the saved project, with the error', async ()
 });
 
 it('refine rewrites only the idea on top and keeps the other four', async () => {
-  projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
+  projectsApi.ideas.mockImplementation(oneByOne('First'));
   projectsApi.refineIdea.mockResolvedValue({ idea: { title: 'Sharper idea', hook: 'Sharper hook', plan: 'Sharper plan' } });
   renderCreate();
   await generateIdeas();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  await nextIdea();
+  await nextIdea();
   fireEvent.click(screen.getByRole('button', { name: 'Refine' }));
   const dialog = screen.getByRole('dialog', { name: 'Refine this idea' });
   expect(within(dialog).getByText('Describe your idea in more detail')).toBeInTheDocument();
@@ -152,11 +195,11 @@ it('refine rewrites only the idea on top and keeps the other four', async () => 
     topic: 'Blood pressure basics', details: 'For newly diagnosed patients',
     idea: { title: 'First idea 3', hook: 'First hook 3', plan: 'First plan 3' },
   }));
-  expect(projectsApi.ideas).toHaveBeenCalledTimes(1); // no new round of five
+  expect(projectsApi.ideas).toHaveBeenCalledTimes(3); // ideas 1 to 3; refining asks for no new idea
   // The refined idea stays on top, in its place; the others are unchanged.
   expect(topIdea()).toBe('Sharper idea');
   expect(screen.getByText('Refined with: “For newly diagnosed patients”')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Next idea' }));
+  await nextIdea();
   expect(topIdea()).toBe('First idea 4');
   fireEvent.click(screen.getByRole('button', { name: 'Previous idea' }));
   fireEvent.click(screen.getByRole('button', { name: 'Previous idea' }));
@@ -165,7 +208,7 @@ it('refine rewrites only the idea on top and keeps the other four', async () => 
 });
 
 it('can go back to change the choices', async () => {
-  projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
+  projectsApi.ideas.mockImplementation(oneByOne('First'));
   renderCreate();
   await generateIdeas();
   fireEvent.click(screen.getByRole('button', { name: 'Change choices' }));
@@ -175,7 +218,7 @@ it('can go back to change the choices', async () => {
 
 describe('content types', () => {
   it('can choose several', async () => {
-    projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
+    projectsApi.ideas.mockImplementation(oneByOne('First'));
     projectsApi.create.mockResolvedValue({ id: 9 });
     renderCreate();
     const pressed = (name) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
@@ -222,7 +265,7 @@ describe('content types', () => {
 
 it('starts on the language picked last time, and its ideas are asked for in it', async () => {
   settingsApi.get.mockResolvedValue({ default_language: 'Marathi' });
-  projectsApi.ideas.mockResolvedValue({ ideas: round('Marathi') });
+  projectsApi.ideas.mockImplementation(oneByOne('Marathi'));
   renderCreate();
   await waitFor(() => expect(settingsApi.get).toHaveBeenCalled());
   await generateIdeas();
@@ -231,7 +274,7 @@ it('starts on the language picked last time, and its ideas are asked for in it',
 });
 
 it('saves the page as a draft as the doctor goes, and the draft becomes the project', async () => {
-  projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
+  projectsApi.ideas.mockImplementation(oneByOne('First'));
   projectsApi.create.mockResolvedValue({ id: 42 });
   renderCreate();
   fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'Salt and BP' } });
@@ -245,7 +288,7 @@ it('saves the page as a draft as the doctor goes, and the draft becomes the proj
   fireEvent.click(screen.getByRole('button', { name: 'Generate ideas' }));
   await screen.findByText('Pick the idea to build on');
   await waitFor(() => expect(projectsApi.saveDraft).toHaveBeenLastCalledWith(42, expect.objectContaining({
-    step: 'ideas', state: expect.objectContaining({ ideas: round('First'), picked: 0 }),
+    step: 'ideas', state: expect.objectContaining({ ideas: [oneIdea('First', 1)], picked: 0 }),
   })), { timeout: 2000 });
 
   fireEvent.click(screen.getByRole('button', { name: SELECT }));
@@ -267,7 +310,7 @@ it('reopens a draft on the ideas step it was left on', async () => {
 
 describe('carousel slides', () => {
   it('chooses 2 to 10 slides, 4 by default, and sends the count', async () => {
-    projectsApi.ideas.mockResolvedValue({ ideas: round('First') });
+    projectsApi.ideas.mockImplementation(oneByOne('First'));
     projectsApi.create.mockResolvedValue({ id: 9 });
     renderCreate();
     const slider = screen.getByLabelText('Carousel slides');
