@@ -1,13 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { tokenStore } from '../api/client';
+import { refreshSession, tokenStore } from '../api/client';
 import { authApi, usersApi } from '../api';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  // True until we know whether a stored token is still valid.
-  const [booting, setBooting] = useState(Boolean(tokenStore.access));
+  // True until we know whether the browser still has a session (the refresh cookie).
+  const [booting, setBooting] = useState(true);
 
   // Local-only: used when the server has already ended the session (failed refresh).
   const clearLocalSession = useCallback(() => {
@@ -15,11 +15,11 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
-  // Signing out also ends the session on the server; the local sign-out never waits on
-  // or fails because of that call.
+  // Signing out also ends the session on the server and clears the refresh cookie; the local
+  // sign-out never waits on or fails because of that call.
   const logout = useCallback(() => {
-    const { access, refresh } = tokenStore;
-    if (access) authApi.logout({ access, refresh }).catch(() => {});
+    const { access } = tokenStore;
+    authApi.logout(access).catch(() => {});
     clearLocalSession();
   }, [clearLocalSession]);
 
@@ -29,14 +29,19 @@ export function AuthProvider({ children }) {
     return me;
   }, []);
 
+  // On start, the access token is gone (it was only in memory): the refresh cookie, if the
+  // browser still has one, gets a new one. A 401 (or any failure) means signed out.
   useEffect(() => {
-    if (tokenStore.access) {
-      refreshUser()
-        .catch(clearLocalSession)
-        .finally(() => setBooting(false));
-    }
+    let cancelled = false;
+    refreshSession()
+      .then(() => (cancelled ? null : refreshUser()))
+      .catch(() => { if (!cancelled) clearLocalSession(); })
+      .finally(() => { if (!cancelled) setBooting(false); });
     window.addEventListener('ms:logout', clearLocalSession);
-    return () => window.removeEventListener('ms:logout', clearLocalSession);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('ms:logout', clearLocalSession);
+    };
   }, [refreshUser, clearLocalSession]);
 
   // Resolves to { user } when signed in, or { twoFactor: {challenge_id, email_hint,

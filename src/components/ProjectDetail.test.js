@@ -7,7 +7,7 @@ import ProjectDetail from './ProjectDetail';
 // Every API call is a mock: nothing is generated.
 jest.mock('../api', () => ({
   projectsApi: {
-    get: jest.fn(), setCarouselBackground: jest.fn(), regenerateAsset: jest.fn(), approveStrategy: jest.fn(), review: jest.fn(), approve: jest.fn(),
+    get: jest.fn(), setCarouselBackground: jest.fn(), regenerateAsset: jest.fn(), expandAsset: jest.fn(), approveStrategy: jest.fn(), review: jest.fn(), approve: jest.fn(),
   },
   studioApi: { workspace: jest.fn(), access: jest.fn() },
   approvalsApi: { send: jest.fn() },
@@ -196,6 +196,16 @@ describe('a video script', () => {
     expect(screen.getByRole('tab', { name: 'Video script' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Caption' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Add a caption/ })).not.toBeInTheDocument();
+  });
+  it('expands the script next to regenerate, keeping what is there', async () => {
+    await openVideo([{ id: 1, key: 'script', status: 'ready', content: beats }]);
+    projectsApi.expandAsset.mockResolvedValue(video([{ id: 1, key: 'script', status: 'ready', content: { beats: [
+      { t: '0-9s', label: 'Hook', text: 'Your weight is only one number. Waist size tells you more.' },
+    ] } }]));
+    expect(screen.getByRole('button', { name: 'Regenerate video script' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand on this idea' }));
+    await waitFor(() => expect(projectsApi.expandAsset).toHaveBeenCalledWith(7, 'script'));
+    expect(await screen.findByText('Your weight is only one number. Waist size tells you more.')).toBeInTheDocument();
   });
 });
 

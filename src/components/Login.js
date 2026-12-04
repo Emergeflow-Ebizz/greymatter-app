@@ -109,6 +109,8 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [challenge, setChallenge] = useState(null);
+  // Set by the reset-password page after a new password is saved.
+  const notice = location.state?.notice || '';
 
   const done = () => navigate(location.state?.from || '/home', { replace: true });
 
@@ -175,7 +177,11 @@ export default function Login() {
           placeholder="••••••••"
           required
         />
+        <p className="note" style={{ margin: '-6px 0 16px', textAlign: 'right' }}>
+          <Link to="/forgot-password" className="link-btn">Forgot password?</Link>
+        </p>
 
+        {notice && !error && <div className="banner" role="status" style={{ marginBottom: 14 }}>{notice}</div>}
         {error && <div className="banner banner-error" style={{ marginBottom: 14 }}>{error}</div>}
         <button type="submit" className="btn btn-primary btn-block btn-lg" disabled={busy}>
           {busy ? 'Signing in…' : 'Sign in'}

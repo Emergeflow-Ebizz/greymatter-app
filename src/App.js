@@ -14,6 +14,7 @@ import Settings from './components/Settings';
 import SettingsSection from './components/SettingsSection';
 import TemplateGallery from './components/templates/TemplateGallery';
 import ReviewApproval from './components/ReviewApproval';
+import { ForgotPassword, ResetPassword } from './components/PasswordReset';
 import './styles/global.css';
 
 function Protected({ children }) {
@@ -48,6 +49,9 @@ function App() {
             <Route path="/settings/:section" element={<Protected><SettingsSection /></Protected>} />
             {/* Public: the doctor's approval link from email. No sign-in, no app chrome. */}
             <Route path="/review/:token" element={<ReviewApproval />} />
+            {/* Public: forgotten password, and the page behind the emailed reset link. */}
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             {/* Development only: every carousel template with its sample content. */}
             {process.env.NODE_ENV === 'development' && <Route path="/dev/templates" element={<TemplateGallery />} />}
             <Route path="*" element={<Navigate to="/home" replace />} />
