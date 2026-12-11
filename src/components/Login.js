@@ -1,120 +1,45 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { authApi } from '../api';
 import { errorMessage } from '../api/client';
-import '../styles/app.css';
+import { EMAIL_OK } from '../lib/onboarding';
+import { CodeEntry, Wordmark } from './OnboardingParts';
+import '../styles/onboarding.css';
 
-// The 6-digit code emailed for `challenge`: a two-factor sign-in's second step, and (with
-// the sign-up texts and calls) a new account's email verification.
-export function CodeStep({
-  challenge, onVerified, onBack, verify: verifyCode, resend: resendCode,
-  kicker = 'Two-factor authentication', minutes = 5, codeLabel = 'Sign-in code', submitLabel = 'Verify and sign in',
-  backLabel = 'Use a different account',
-}) {
-  const { verifyLogin } = useAuth();
-  const checkCode = verifyCode || verifyLogin;
-  const sendAgain = resendCode || authApi.resendLoginCode;
-  const [code, setCode] = useState('');
-  const [hint, setHint] = useState(challenge.email_hint);
-  const [wait, setWait] = useState(challenge.resend_after);
-  const [busy, setBusy] = useState(null);
-  const [error, setError] = useState('');
-  const [info, setInfo] = useState('');
-
-  useEffect(() => {
-    if (wait <= 0) return undefined;
-    const timer = setTimeout(() => setWait((w) => w - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [wait]);
-
-  // A locked or finished challenge can't be retried - only a fresh sign-in helps.
-  const isFinal = (err) => ['challenge_invalid', 'too_many_attempts', 'too_many_codes'].includes(err?.response?.data?.code);
-
-  const verify = async (e) => {
-    e.preventDefault();
-    setBusy('verify');
-    setError('');
-    setInfo('');
-    try {
-      await checkCode(challenge.challenge_id, code);
-      onVerified();
-    } catch (err) {
-      setError(errorMessage(err, 'That code could not be checked'));
-      setCode('');
-      setBusy(null);
-      if (isFinal(err)) onBack(errorMessage(err));
-    }
-  };
-
-  const resend = async () => {
-    setBusy('resend');
-    setError('');
-    try {
-      const res = await sendAgain(challenge.challenge_id);
-      setHint(res.email_hint);
-      setWait(res.resend_after);
-      setCode('');
-      setInfo(`A new code was sent to ${res.email_hint}.`);
-    } catch (err) {
-      setError(errorMessage(err));
-      const retry = err?.response?.data?.retry_after;
-      if (retry) setWait(retry);
-      if (isFinal(err)) onBack(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  return (
-    <form className="auth-card" onSubmit={verify}>
-      <img src="/assets/docore-mark.png" alt="DoCore" className="auth-logo" />
-      <span className="kicker kicker-brand" style={{ fontSize: 11, marginBottom: 8 }}>{kicker}</span>
-      <h1 className="auth-title">Check your email</h1>
-      <p className="auth-sub">Enter the 6-digit code we sent to {hint}. It expires in {minutes} minutes.</p>
-
-      <label className="label" htmlFor="otp">{codeLabel}</label>
-      <input
-        id="otp"
-        className="input auth-input"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        maxLength={7}
-        value={code}
-        onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, ''))}
-        placeholder="123456"
-        autoFocus
-        required
-      />
-
-      {error && <div className="banner banner-error" style={{ marginBottom: 14 }}>{error}</div>}
-      {info && !error && <div className="banner" style={{ marginBottom: 14 }}>{info}</div>}
-      <button type="submit" className="btn btn-primary btn-block btn-lg" disabled={busy !== null || code.replace(/\D/g, '').length !== 6}>
-        {busy === 'verify' ? 'Verifying…' : submitLabel}
-      </button>
-      <button type="button" className="btn btn-secondary btn-block auth-register" disabled={busy !== null || wait > 0} onClick={resend}>
-        {busy === 'resend' ? 'Sending…' : wait > 0 ? `Resend code in ${wait}s` : 'Resend code'}
-      </button>
-      <button type="button" className="btn btn-ghost btn-block" onClick={() => onBack('')}>{backLabel}</button>
-    </form>
-  );
-}
-
+// Sign in, in the sign-up flow's style. By default with a 6-digit code emailed to the
+// address (no password). Accounts that have a password can still use it; with two-factor
+// sign-in on, that's followed by the emailed code too.
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login } = useAuth();
+  const { login, verifyLogin } = useAuth();
+  const [mode, setMode] = useState('code'); // 'code' | 'password'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [challenge, setChallenge] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [challenge, setChallenge] = useState(null);
   // Set by the reset-password page after a new password is saved.
   const notice = location.state?.notice || '';
 
   const done = () => navigate(location.state?.from || '/home', { replace: true });
+  const emailOk = EMAIL_OK.test(email.trim());
 
-  const handleSignIn = async (e) => {
+  const sendCode = async (e) => {
+    e.preventDefault();
+    if (!emailOk) return;
+    setBusy(true);
+    setError('');
+    try {
+      setChallenge(await authApi.requestLoginCode(email.trim()));
+    } catch (err) {
+      setError(errorMessage(err, 'We couldn’t send your code. Please try again.'));
+    }
+    setBusy(false);
+  };
+
+  const signInWithPassword = async (e) => {
     e.preventDefault();
     setBusy(true);
     setError('');
@@ -132,63 +57,70 @@ export default function Login() {
     }
   };
 
-  if (challenge) {
-    return (
-      <div className="auth-page">
-        <CodeStep
-          challenge={challenge}
-          onVerified={done}
-          onBack={(message) => {
-            setChallenge(null);
-            setPassword('');
-            setError(message);
-          }}
-        />
-      </div>
-    );
-  }
+  const startOver = (message = '') => {
+    setChallenge(null);
+    setPassword('');
+    setError(message);
+  };
 
   return (
-    <div className="auth-page">
-      <form className="auth-card" onSubmit={handleSignIn}>
-        <h1 className="auth-lockup"><img src="/assets/docore-lockup.png" alt="DoCore" /></h1>
-        <span className="kicker kicker-brand" style={{ fontSize: 11 }}>Clinician companion</span>
-        <p className="auth-sub">Plan, generate and approve patient-education content in English, Hindi and Marathi.</p>
+    <div className="ob">
+      <div className="ob-center">
+        <div className="ob-narrow ob-login">
+          <div className="ob-top"><Wordmark /></div>
 
-        <label className="label" htmlFor="email">Email</label>
-        <input
-          id="email"
-          className="input auth-input"
-          type="email"
-          autoComplete="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="ananya.mehta@clinic.in"
-          required
-        />
-        <label className="label" htmlFor="password">Password</label>
-        <input
-          id="password"
-          className="input auth-input"
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="••••••••"
-          required
-        />
-        <p className="note" style={{ margin: '-6px 0 16px', textAlign: 'right' }}>
-          <Link to="/forgot-password" className="link-btn">Forgot password?</Link>
-        </p>
-
-        {notice && !error && <div className="banner" role="status" style={{ marginBottom: 14 }}>{notice}</div>}
-        {error && <div className="banner banner-error" style={{ marginBottom: 14 }}>{error}</div>}
-        <button type="submit" className="btn btn-primary btn-block btn-lg" disabled={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}
-        </button>
-        <Link to="/register" className="btn btn-secondary btn-block auth-register">Register your practice</Link>
-        <p className="fine center mt-16">No patient data is used.</p>
-      </form>
+          {challenge ? (
+            <CodeEntry
+              eyebrow="Log in"
+              challenge={challenge}
+              email={email.trim() || challenge.email_hint}
+              verify={verifyLogin}
+              resend={authApi.resendLoginCode}
+              onVerified={done}
+              onBack={() => startOver()}
+              onEnded={startOver}
+              submitLabel="Verify and log in"
+              note={mode === 'code' ? 'No account with this email? We send a sign-up link instead of a code.' : null}
+            />
+          ) : (
+            <form className="ob-stack ob-g28 ob-enter" onSubmit={mode === 'code' ? sendCode : signInWithPassword} noValidate>
+              <div className="ob-stack ob-g12">
+                <p className="ob-eyebrow">Welcome back</p>
+                <h1 className="ob-h1 ob-xl">Log in to DoCore</h1>
+                <p className="ob-lead ob-lg">
+                  {mode === 'code' ? 'We email you a 6-digit code. No password needed.' : 'Sign in with the password you set.'}
+                </p>
+              </div>
+              <div className="ob-stack ob-g8">
+                <label htmlFor="email" className="ob-label">Work email</label>
+                <input id="email" className="ob-input" type="email" autoComplete="email" placeholder="ananya.mehta@clinic.in"
+                  value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+              </div>
+              {mode === 'password' && (
+                <div className="ob-stack ob-g8">
+                  <label htmlFor="password" className="ob-label">Password</label>
+                  <input id="password" className="ob-input" type="password" autoComplete="current-password"
+                    value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <Link to="/forgot-password" className="ob-note" style={{ alignSelf: 'flex-end' }}>Forgot password?</Link>
+                </div>
+              )}
+              {notice && !error && <p className="ob-ok" role="status">{notice}</p>}
+              {error && <p className="ob-error" role="alert">{error}</p>}
+              <div className="ob-stack ob-g12">
+                {mode === 'code' ? (
+                  <button type="submit" className="ob-btn" disabled={busy || !emailOk}>{busy ? 'Sending code…' : 'Send code'}</button>
+                ) : (
+                  <button type="submit" className="ob-btn" disabled={busy || !emailOk || !password}>{busy ? 'Signing in…' : 'Sign in'}</button>
+                )}
+                <button type="button" className="ob-btn-t" onClick={() => { setMode(mode === 'code' ? 'password' : 'code'); setError(''); }}>
+                  {mode === 'code' ? 'Use a password instead' : 'Email me a code instead'}
+                </button>
+              </div>
+              <p className="ob-note ob-center-text">New to DoCore? <Link to="/register">Get started</Link></p>
+            </form>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

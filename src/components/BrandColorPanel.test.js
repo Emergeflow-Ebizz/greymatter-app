@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import BrandColorPanel from './BrandColorPanel';
 import { brandGradient, darkerShade } from '../lib/studioDesign';
 
-// A controlled panel, the way Register and Settings use it; `seen` records every change.
+// A controlled panel, the way Settings uses it; `seen` records every change.
 function Harness({ initial = { brand_colors: [], brand_gradient: null }, seen }) {
   const [value, setValue] = useState(initial);
   return <BrandColorPanel value={value} onChange={(next) => { seen.push(next); setValue(next); }} />;

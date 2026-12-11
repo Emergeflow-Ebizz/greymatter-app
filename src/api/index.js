@@ -29,6 +29,10 @@ export const authApi = {
   // and the emailed code is exchanged for tokens here.
   verifyLogin: (challengeId, code) => data(client.post('/auth/login/verify', { challenge_id: challengeId, code })),
   resendLoginCode: (challengeId) => data(client.post('/auth/login/resend', { challenge_id: challengeId })),
+  // Passwordless sign-in: emails a 6-digit code (-> {challenge_id, email_hint, expires_in,
+  // resend_after}); verifyLogin and resendLoginCode finish it. The answer is the same whether
+  // or not the email has an account.
+  requestLoginCode: (email) => data(client.post('/auth/login/code', { email, device_label: 'Web browser' })),
   // Ends this browser's session on the server: the server revokes the refresh cookie's
   // session and clears the cookie. The access token is passed in, not read by the
   // interceptor: axios runs request interceptors asynchronously, by which point sign-out has
@@ -66,9 +70,16 @@ export const usersApi = {
   update: (fields) => data(client.patch('/users/me', fields)),
   uploadPhoto: (file) => postFile('/users/me/photo', file),
   uploadLogo: (file) => postFile('/users/me/logo', file),
+  // The sign-up flow's last step: records the privacy consent and marks the sign-up finished.
+  completeOnboarding: () => data(client.post('/users/me/onboarding', { privacy_consent: true })),
   updateSecurity: (fields) => data(client.patch('/users/me/security', fields)),
   sessions: () => data(client.get('/users/me/sessions')),
   revokeSession: (id) => client.delete(`/users/me/sessions/${id}`),
+};
+
+// The sign-up flow's clinic search (Google Places). {available: false} when it isn't set up.
+export const placesApi = {
+  search: (q) => data(client.get('/places/search', { params: { q } })),
 };
 
 export const plansApi = {
