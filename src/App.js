@@ -2,7 +2,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'r
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import Login from './components/Login';
-import Register from './components/Register';
+import Onboarding from './components/Onboarding';
 import Home from './components/Home';
 import WeeklyPlan from './components/WeeklyPlan';
 import Create from './components/Create';
@@ -21,7 +21,11 @@ function Protected({ children }) {
   const { user, booting } = useAuth();
   const location = useLocation();
   if (booting) return <div className="boot"><Loader label="Opening DoCore…" /></div>;
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  // Signed out: the app starts at the sign-up flow's first step (name and specialty), which
+  // links to Log in for existing accounts.
+  if (!user) return <Navigate to="/register" replace state={{ from: location.pathname + location.search }} />;
+  // A new account made by the sign-up flow finishes its last steps (clinic, consent) first.
+  if (user.onboarding_completed_at === null) return <Navigate to="/register" replace />;
   return children;
 }
 
@@ -38,7 +42,8 @@ function App() {
         <Router>
           <Routes>
             <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
-            <Route path="/register" element={<PublicOnly><Register /></PublicOnly>} />
+            {/* Signed out: the sign-up flow. Signed in but unfinished: its last steps. Finished: Home. */}
+            <Route path="/register" element={<Onboarding />} />
             <Route path="/home" element={<Protected><Home /></Protected>} />
             <Route path="/weekly-plan" element={<Protected><WeeklyPlan /></Protected>} />
             <Route path="/create" element={<Protected><Create /></Protected>} />

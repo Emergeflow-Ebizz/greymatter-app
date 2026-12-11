@@ -10,10 +10,11 @@ jest.mock('axios', () => {
   return { __esModule: true, default: { create: () => instance, post } };
 });
 
-test('shows the sign-in screen when signed out', async () => {
+test('a signed-out visitor starts at sign-up step 1: name and specialty', async () => {
   localStorage.clear();
   render(<App />);
-  expect(await screen.findByRole('button', { name: /sign in/i })).toBeInTheDocument();
-  expect(screen.getByText(/register your practice/i)).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: /forgot password/i })).toHaveAttribute('href', '/forgot-password');
+  expect(await screen.findByRole('heading', { name: /let’s make your first posts/i })).toBeInTheDocument();
+  expect(screen.getByLabelText(/your name/i)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /cardiology/i })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /log in/i })).toHaveAttribute('href', '/login');
 });

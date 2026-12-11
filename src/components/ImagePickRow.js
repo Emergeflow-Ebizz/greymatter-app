@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { ImageIcon } from './Icons';
 
-// Photo / logo row used on Register and Brand preferences. Shows the picked
+// Photo / logo row used on Brand preferences. Shows the picked
 // file (or the already-uploaded URL) and opens the file chooser on "Upload".
 export default function ImagePickRow({ kind, title, hint, file, url, fallback, busy, onPick }) {
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
