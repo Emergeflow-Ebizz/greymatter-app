@@ -23,7 +23,7 @@ export const ICONS = {
 };
 
 export function Wordmark() {
-  return <span className="ob-wordmark">DoCore</span>;
+  return <img src="/assets/greymatter-lockup.png" alt="GreyMatter" className="ob-wordmark" />;
 }
 
 export function Progress({ step }) {

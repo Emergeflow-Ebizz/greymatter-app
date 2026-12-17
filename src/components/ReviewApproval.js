@@ -116,7 +116,7 @@ export default function ReviewApproval() {
   return (
     <div className="review-page">
       <header className="review-head">
-        <img src="/assets/docore-wordmark.png" alt="DoCore" className="review-brand" />
+        <img src="/assets/greymatter-lockup.png" alt="GreyMatter" className="review-brand" />
         <span className="kicker">Content approval</span>
       </header>
       <main className="review-main">

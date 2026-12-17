@@ -382,7 +382,7 @@ function NotificationsSection() {
 
   return (
     <>
-      <p className="body">Choose how DoCore reaches you.</p>
+      <p className="body">Choose how GreyMatter reaches you.</p>
       <div className="list-card">
         {NOTIF_TOGGLES.map(([key, label, meta]) => (
           <ToggleRow key={key} label={label} meta={meta} on={settings[key]} onChange={(on) => toggle(key, label, on)} />
@@ -706,7 +706,7 @@ function SecuritySection() {
           </div>
         ))}
       </div>
-      <p className="fine">DoCore never stores patient data.</p>
+      <p className="fine">GreyMatter never stores patient data.</p>
     </>
   );
 }

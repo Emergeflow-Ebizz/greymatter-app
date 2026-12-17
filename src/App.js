@@ -20,7 +20,7 @@ import './styles/global.css';
 function Protected({ children }) {
   const { user, booting } = useAuth();
   const location = useLocation();
-  if (booting) return <div className="boot"><Loader label="Opening DoCore…" /></div>;
+  if (booting) return <div className="boot"><Loader label="Opening GreyMatter…" /></div>;
   // Signed out: the app starts at the sign-up flow's first step (name and specialty), which
   // links to Log in for existing accounts.
   if (!user) return <Navigate to="/register" replace state={{ from: location.pathname + location.search }} />;
@@ -31,7 +31,7 @@ function Protected({ children }) {
 
 function PublicOnly({ children }) {
   const { user, booting } = useAuth();
-  if (booting) return <div className="boot"><Loader label="Opening DoCore…" /></div>;
+  if (booting) return <div className="boot"><Loader label="Opening GreyMatter…" /></div>;
   return user ? <Navigate to="/home" replace /> : children;
 }
 

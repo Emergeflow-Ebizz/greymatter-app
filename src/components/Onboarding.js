@@ -111,7 +111,7 @@ export default function Onboarding() {
     photoUrl: photo?.url, logoUrl: logo?.url, clinicLine, colours: chosenColours,
   }), [spec, specLabel, who.docName, who.initials, photo, logo, clinicLine, chosenColours.join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (booting) return <div className="boot"><Loader label="Opening DoCore…" /></div>;
+  if (booting) return <div className="boot"><Loader label="Opening GreyMatter…" /></div>;
   // A finished account has nothing to do here.
   if (user && user.onboarding_completed_at !== null && !busy) return <Navigate to="/home" replace />;
 
@@ -444,7 +444,7 @@ export default function Onboarding() {
                 <input id="consent" type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
                 <label htmlFor="consent">
                   I agree to the {PRIVACY_URL ? <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy policy</a> : 'Privacy policy'} and
-                  allow DoCore to process my details to create my content.
+                  allow GreyMatter to process my details to create my content.
                 </label>
               </div>
               {error && <p className="ob-error" role="alert">{error}</p>}

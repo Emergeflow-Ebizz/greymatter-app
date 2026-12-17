@@ -22,7 +22,7 @@
 
 /* Header: wordmark and the 5-step progress bar */
 .ob-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.ob-wordmark { font-family: Sora, Manrope, sans-serif; font-size: 20px; font-weight: 700; color: #0D519B; letter-spacing: -0.02em; }
+.ob-wordmark { display: block; height: 32px; width: auto; }
 .ob-progress { display: flex; gap: 6px; width: 160px; }
 .ob-progress span { flex: 1; height: 4px; border-radius: 999px; background: #E1E7EF; transition: background 240ms; }
 .ob-progress span.on { background: #0D519B; }

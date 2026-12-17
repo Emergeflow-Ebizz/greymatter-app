@@ -1,4 +1,4 @@
-/* DoCore web (formerly MedScribe), built from "MedScribe Web.dc.html" (EmergeFlow). */
+/* GreyMatter web (formerly MedScribe), built from "MedScribe Web.dc.html" (EmergeFlow). */
 :root {
   --primary: #0D519B;
   --primary-hover: #0A4280;
@@ -686,7 +686,7 @@ button.setting-row:hover { background: var(--canvas); }
   display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 24px;
   background: var(--white); border-bottom: 1px solid var(--line);
 }
-.review-brand { height: 22px; width: auto; display: block; }
+.review-brand { height: 30px; width: auto; display: block; }
 .review-main { max-width: 860px; margin: 0 auto; padding: 24px 24px 48px; display: flex; flex-direction: column; gap: 14px; animation: fadeUp .24s var(--ease); }
 .review-intro { padding: 4px 2px; }
 .review-title { margin: 8px 0 0; font: 700 26px/1.2 var(--display); letter-spacing: -.02em; color: var(--ink); }

@@ -134,7 +134,7 @@ export default function Settings() {
       <button className="btn btn-danger-outline btn-block" onClick={() => { logout(); navigate('/login'); }}>
         Sign out
       </button>
-      <p className="fine center">DoCore web · connected to the DoCore API</p>
+      <p className="fine center">GreyMatter web · connected to the GreyMatter API</p>
     </Layout>
   );
 }

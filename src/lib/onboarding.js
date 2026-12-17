@@ -143,7 +143,7 @@ export function names(name) {
   };
 }
 
-// The brand the posts are drawn in: the chosen logo colours, else DoCore blue.
+// The brand the posts are drawn in: the chosen logo colours, else GreyMatter blue.
 export function brandFrom(colours) {
   const darks = colours.filter((h) => !isLight(h));
   const lights = colours.filter((h) => isLight(h));

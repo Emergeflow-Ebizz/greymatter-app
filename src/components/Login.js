@@ -86,7 +86,7 @@ export default function Login() {
             <form className="ob-stack ob-g28 ob-enter" onSubmit={mode === 'code' ? sendCode : signInWithPassword} noValidate>
               <div className="ob-stack ob-g12">
                 <p className="ob-eyebrow">Welcome back</p>
-                <h1 className="ob-h1 ob-xl">Log in to DoCore</h1>
+                <h1 className="ob-h1 ob-xl">Log in to GreyMatter</h1>
                 <p className="ob-lead ob-lg">
                   {mode === 'code' ? 'We email you a 6-digit code. No password needed.' : 'Sign in with the password you set.'}
                 </p>
@@ -116,7 +116,7 @@ export default function Login() {
                   {mode === 'code' ? 'Use a password instead' : 'Email me a code instead'}
                 </button>
               </div>
-              <p className="ob-note ob-center-text">New to DoCore? <Link to="/register">Get started</Link></p>
+              <p className="ob-note ob-center-text">New to GreyMatter? <Link to="/register">Get started</Link></p>
             </form>
           )}
         </div>

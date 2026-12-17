@@ -36,7 +36,7 @@ export function ForgotPassword() {
   return (
     <div className="auth-page">
       <form className="auth-card" onSubmit={submit}>
-        <img src="/assets/docore-mark.png" alt="DoCore" className="auth-logo" />
+        <img src="/assets/greymatter-mark.png" alt="GreyMatter" className="auth-logo" />
         <span className="kicker kicker-brand" style={{ fontSize: 11, marginBottom: 8 }}>Reset your password</span>
         <h1 className="auth-title">Forgot password?</h1>
         {sent ? (
@@ -108,7 +108,7 @@ export function ResetPassword() {
     return (
       <div className="auth-page">
         <div className="auth-card">
-          <img src="/assets/docore-mark.png" alt="DoCore" className="auth-logo" />
+          <img src="/assets/greymatter-mark.png" alt="GreyMatter" className="auth-logo" />
           <h1 className="auth-title">This reset link isn&apos;t valid</h1>
           <p className="auth-sub">Open the whole link from the email, or ask for a new one.</p>
           <Link to="/forgot-password" className="btn btn-primary btn-block btn-lg">Ask for a new link</Link>
@@ -121,7 +121,7 @@ export function ResetPassword() {
   return (
     <div className="auth-page">
       <form className="auth-card" onSubmit={submit}>
-        <img src="/assets/docore-mark.png" alt="DoCore" className="auth-logo" />
+        <img src="/assets/greymatter-mark.png" alt="GreyMatter" className="auth-logo" />
         <span className="kicker kicker-brand" style={{ fontSize: 11, marginBottom: 8 }}>Reset your password</span>
         <h1 className="auth-title">Choose a new password</h1>
         <p className="auth-sub">{PASSWORD_RULE}</p>

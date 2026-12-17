@@ -1436,7 +1436,7 @@ export default function ContentStudio() {
           <span className="kicker kicker-brand">{LANGUAGE_LABEL[confirmVariant]}</span>
           <h3 className="dialog-title">Generate in {confirmVariant}?</h3>
           <p className="body mt-8">
-            DoCore writes the slides and caption natively in {confirmVariant}, on the same topic and with the same
+            GreyMatter writes the slides and caption natively in {confirmVariant}, on the same topic and with the same
             design, layout and images as the {project.language} version. It uses 4 AI credits.
           </p>
           <button className="btn btn-primary btn-block btn-md mt-16" onClick={() => createVariant(confirmVariant)}>

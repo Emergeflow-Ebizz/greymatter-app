@@ -326,7 +326,7 @@ export default function ProjectDetail() {
       images: content('images')?.urls,
       scripts: { 'reel-script': content('reel')?.beats, 'video-script': content('script')?.beats },
     });
-    download(zip, `${slug(project.name)}-docore.zip`);
+    download(zip, `${slug(project.name)}-greymatter.zip`);
   };
 
   const doExport = async () => {

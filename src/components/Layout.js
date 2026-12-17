@@ -195,8 +195,8 @@ export default function Layout({ kicker, title, onBack, full = false, fill = fal
     <div className={`shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
       <aside className="sidebar">
         <div className="brand">
-          <img src="/assets/docore-mark.png" alt="" className="brand-mark" />
-          <span className="brand-name"><img src="/assets/docore-wordmark.png" alt="DoCore" className="brand-wordmark" /></span>
+          <img src="/assets/greymatter-mark.png" alt="" className="brand-mark" />
+          <span className="brand-name"><img src="/assets/greymatter-wordmark.png" alt="GreyMatter" className="brand-wordmark" /></span>
           <button type="button" className="sidebar-toggle" onClick={toggleSidebar} aria-expanded={!collapsed}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
             <PanelIcon width={18} height={18} />
