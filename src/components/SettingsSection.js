@@ -431,7 +431,7 @@ function PaidBillingSection() {
       <section className="billing-hero">
         <span className="kicker">Current plan</span>
         <div className="hero-name" style={{ fontSize: 24, marginTop: 6 }}>
-          {user.plan_tier.charAt(0) + user.plan_tier.slice(1).toLowerCase()}
+          {plan ? planName(plan) : user.plan_tier.charAt(0) + user.plan_tier.slice(1).toLowerCase()}
         </div>
         <div style={{ font: '500 14px var(--body)', opacity: 0.9 }}>
           {plan ? `${formatInr(plan.price_inr)} / month · billed monthly` : ' '}
@@ -467,6 +467,12 @@ const PLAN_ROWS = [
   ['Templates', (p) => (p.unlocked_template_tiers.length >= 3 ? 'All, incl. Premium' : p.unlocked_template_tiers.length === 2 ? 'Free + Pro' : 'Free library')],
   ['Storage', (p) => `${p.storage_gb} GB`],
 ];
+// The benefit lines set for each plan in the admin panel, shown when any plan has some.
+const FEATURES_ROW = ['Also included', (p) => (p.features?.length ? (
+  <ul style={{ margin: 0, paddingLeft: 16 }}>{p.features.map((f) => <li key={f}>{f}</li>)}</ul>
+) : '–')];
+// The admin panel's name for the plan, or the tier's own ("PRO" -> "Pro").
+const planName = (p) => p.display_name || p.tier.charAt(0) + p.tier.slice(1).toLowerCase();
 
 function PricingSection() {
   const { user } = useAuth();
@@ -483,9 +489,13 @@ function PaidPricingSection() {
   if (error) return <div className="banner banner-error">{error}</div>;
   if (!plans) return <Loader label="Loading plans…" />;
 
-  const sorted = [...plans].sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier));
+  // Plans the admin has stopped offering are hidden, except the one the doctor is already on.
+  const sorted = plans
+    .filter((p) => p.available !== false || p.tier === user.plan_tier)
+    .sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier));
   const current = TIER_ORDER.indexOf(user.plan_tier);
-  const recommended = user.plan_tier === 'PRO' ? null : 'PRO';
+  const recommended = user.plan_tier === 'PRO' || !sorted.some((p) => p.tier === 'PRO') ? null : 'PRO';
+  const rows = sorted.some((p) => p.features?.length) ? [...PLAN_ROWS, FEATURES_ROW] : PLAN_ROWS;
 
   const choose = async (tier) => {
     setBusy(tier);
@@ -509,20 +519,20 @@ function PaidPricingSection() {
     <>
       <p className="body">Billed monthly in INR.</p>
       <div className="list-card plans-table card-shadow">
-        <div className="plans-grid">
+        <div className="plans-grid" style={{ gridTemplateColumns: `1.3fr repeat(${sorted.length}, 1fr)` }}>
           <div className="plan-head" style={{ justifyContent: 'flex-end' }}>
             <span className="kicker">Compare plans</span>
             <span className="fine">Monthly, INR</span>
           </div>
           {sorted.map((p) => (
             <div key={p.tier} className={`plan-head plan-col ${p.tier === recommended ? 'recommended' : ''}`}>
-              <span className="plan-name">{p.tier.charAt(0) + p.tier.slice(1).toLowerCase()}</span>
+              <span className="plan-name">{planName(p)}</span>
               {p.tier === user.plan_tier && <span className="badge-solid badge-cur">CURRENT</span>}
               {p.tier === recommended && <span className="badge-solid badge-rec">RECOMMENDED</span>}
               <span className="plan-price">{formatInr(p.price_inr)}<small>/month</small></span>
             </div>
           ))}
-          {PLAN_ROWS.map(([label, value]) => (
+          {rows.map(([label, value]) => (
             <PlanRow key={label} label={label} plans={sorted} value={value} recommended={recommended} />
           ))}
           <div />
@@ -536,7 +546,7 @@ function PaidPricingSection() {
                   disabled={isCurrent || busy !== null}
                   onClick={() => choose(p.tier)}
                 >
-                  {isCurrent ? 'Current plan' : busy === p.tier ? 'Processing…' : higher ? `Upgrade to ${p.tier}` : 'Choose plan'}
+                  {isCurrent ? 'Current plan' : busy === p.tier ? 'Processing…' : higher ? `Upgrade to ${planName(p)}` : 'Choose plan'}
                 </button>
               </div>
             );

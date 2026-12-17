@@ -333,3 +333,24 @@ describe('carousel slides', () => {
     expect(screen.queryByLabelText('Carousel slides')).not.toBeInTheDocument();
   });
 });
+
+describe('templates', () => {
+  it("shows an uploaded design's pages, and picking it makes the carousel in that design", async () => {
+    templatesApi.list.mockResolvedValue([{
+      id: 7, name: 'Heart Tips', category: 'Carousel', required_tier: 'FREE', description: 'From the admin panel',
+      unlocked: true, layout: null, design_pages: ['https://cdn.test/p1.jpg', 'https://cdn.test/p2.jpg'],
+    }]);
+    renderCreate();
+    await waitFor(() => expect(templatesApi.list).toHaveBeenCalled());
+
+    fireEvent.click(await screen.findByText('Choose a carousel template (optional)'));
+    const row = (await screen.findByText('Heart Tips')).closest('.template-row');
+    expect(row).toHaveClass('designed');
+    expect([...row.querySelectorAll('.design-pages img')].map((img) => img.getAttribute('src')))
+      .toEqual(['https://cdn.test/p1.jpg', 'https://cdn.test/p2.jpg']);
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Use template' }));
+    expect(await screen.findByText(/Heart Tips” selected. The carousel will be made in its design./)).toBeInTheDocument();
+    expect(screen.getByText('Carousel template · Heart Tips')).toBeInTheDocument();
+  });
+});
